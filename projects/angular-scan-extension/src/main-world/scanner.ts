@@ -196,7 +196,9 @@ export class Scanner {
       } catch {
         continue;
       }
-      if (!host) continue;
+      // `@if (expr; as x)` uses the value of `expr` as view context: when it is a directive
+      // on an <ng-template>, its host is a comment node, not an Element.
+      if (!(host instanceof Element)) continue;
       checked++;
       const name = componentName(instance);
       const sourceLocation = resolveSourceLocation(instance, ng);
