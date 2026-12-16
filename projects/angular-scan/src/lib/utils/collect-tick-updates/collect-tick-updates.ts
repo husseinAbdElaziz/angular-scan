@@ -13,7 +13,9 @@ export function collectTickUpdates(
   for (const instance of instances) {
     try {
       const hostElement = ng.getHostElement(instance);
-      if (!hostElement) continue;
+      // `@if (expr; as x)` uses the value of `expr` as view context: when it is a directive
+      // on an <ng-template>, its host is a comment node, not an Element.
+      if (!(hostElement instanceof Element)) continue;
       const kind: RenderKind = mutatedHosts.has(hostElement) ? 'render' : 'unnecessary';
       updates.push({ instance, hostElement, kind });
     } catch { /* component destroyed */ }
