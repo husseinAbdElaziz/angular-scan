@@ -9,20 +9,24 @@
     "angular-scan": {
       "projectType": "library",
       "root": "projects/angular-scan",
-      "sourceRoot": "projects/angular-scan/src",
+      "sourceRoot": "projects/angular-scan",
       "prefix": "ngscan",
       "architect": {
         "build": {
-          "builder": "@angular/build:ng-packagr",
+          "builder": "@angular/build:library",
           "configurations": {
             "production": {
               "tsConfig": "projects/angular-scan/tsconfig.lib.prod.json"
             },
             "development": {
-              "tsConfig": "projects/angular-scan/tsconfig.lib.json"
+              "compilationMode": "full"
             }
           },
-          "defaultConfiguration": "production"
+          "defaultConfiguration": "production",
+          "options": {
+            "tsConfig": "projects/angular-scan/tsconfig.lib.json",
+            "outputPath": "dist/angular-scan"
+          }
         },
         "test": {
           "builder": "@angular/build:unit-test",

@@ -1,7 +1,10 @@
 {
   "name": "angular-scan",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Automatically detects and highlights Angular components that are re-rendering — the Angular equivalent of react-scan.",
+  "exports": {
+    ".": "./src/public-api.ts"
+  },
   "author": "Hussein AbdElAziz",
   "license": "MIT",
   "repository": {
@@ -28,9 +31,6 @@
   "peerDependencies": {
     "@angular/common": ">=20.0.0 <23.0.0",
     "@angular/core": ">=20.0.0 <23.0.0"
-  },
-  "dependencies": {
-    "tslib": "^2.3.0"
   },
   "sideEffects": false
 }

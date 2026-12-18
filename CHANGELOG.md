@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.0] - 2026-12-18
+
+### Changed
+
+- Bumped Angular to **22.3.4** (`@angular/cli`, `@angular/build`, and `@angular/ssr` to **22.3.2**); refreshed lockfile
+- The library now builds with the Angular CLI library builder (`@angular/build:library`) instead of the deprecated `ng-packagr`.
+- Removed the unused `tslib` dependency from the published package
+
 ## [1.2.0] - 2026-06-07
 
 ### Added
