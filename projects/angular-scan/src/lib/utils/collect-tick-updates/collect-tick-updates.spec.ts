@@ -23,6 +23,12 @@ describe('collectTickUpdates', () => {
     expect(collectTickUpdates(new Set([{}]), new Set(), ng)).toHaveLength(0);
   });
 
+  it('skips instances whose host is not an Element (directive on <ng-template>)', () => {
+    const comment = document.createComment('container') as unknown as Element;
+    const ng = makeNgDebugApi({ getHostElement: () => comment });
+    expect(collectTickUpdates(new Set([{}]), new Set(), ng)).toHaveLength(0);
+  });
+
   it('does not throw and skips when getHostElement throws (destroyed)', () => {
     const ng = makeNgDebugApi({ getHostElement: () => { throw new Error('destroyed'); } });
     expect(() => collectTickUpdates(new Set([{}]), new Set(), ng)).not.toThrow();
