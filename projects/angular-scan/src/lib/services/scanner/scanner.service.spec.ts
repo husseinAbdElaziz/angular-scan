@@ -1,8 +1,10 @@
+import { ApplicationRef, ChangeDetectorRef, Component, createComponent, EnvironmentInjector } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { BrowserWindow } from '../../models/BrowserWindow';
 import { OverlayService } from '../../overlay/overlay.service';
 import { ScanConfigService } from '../scan-config/scan-config.service';
 import { ANGULAR_SCAN_OPTIONS, WINDOW } from '../../tokens';
+import { ComponentTracker } from '../component-tracker/component-tracker';
 import { ScannerService } from './scanner.service';
 
 type WindowWithNg = BrowserWindow & { ng?: unknown };
@@ -19,6 +21,9 @@ function setup(
   });
   return TestBed.inject(ScannerService);
 }
+
+@Component({ selector: 'scan-never-changes', template: '<b>hello</b>' })
+class NeverChanges {}
 
 describe('ScannerService', () => {
   let originalNg: unknown;
@@ -86,6 +91,33 @@ describe('ScannerService', () => {
     it('can be called multiple times without throwing', () => {
       const svc = setup();
       expect(() => { svc.ngOnDestroy(); svc.ngOnDestroy(); }).not.toThrow();
+    });
+  });
+
+  describe('with a real component', () => {
+    it('counts every wasted render when badges are on', () => {
+      const svc = setup();
+      const appRef = TestBed.inject(ApplicationRef);
+      const host = document.body.appendChild(document.createElement('div'));
+      const ref = createComponent(NeverChanges, {
+        hostElement: host,
+        environmentInjector: TestBed.inject(EnvironmentInjector),
+      });
+      appRef.attachView(ref.hostView);
+      appRef.tick();
+      svc.initialize();
+
+      for (let i = 0; i < 6; i++) {
+        ref.injector.get(ChangeDetectorRef).markForCheck();
+        appRef.tick();
+      }
+
+      // The scanner saves the updates of a tick in the next tick, so the last one is still waiting
+      const { totalRenders, totalUnnecessary } = TestBed.inject(ComponentTracker);
+      expect(totalRenders()).toBe(5);
+      expect(totalUnnecessary()).toBe(5);
+      ref.destroy();
+      host.remove();
     });
   });
 });

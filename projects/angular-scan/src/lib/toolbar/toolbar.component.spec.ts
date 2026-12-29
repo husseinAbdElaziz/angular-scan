@@ -1,7 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 import { ComponentTracker } from '../services/component-tracker/component-tracker';
-import { makeComponentStats } from '../services/component-tracker/component-tracker.fixtures';
 import { ScanConfigService } from '../services/scan-config/scan-config.service';
 import { ANGULAR_SCAN_OPTIONS } from '../tokens';
 import { ToolbarComponent } from './toolbar.component';
@@ -29,6 +28,7 @@ describe('ToolbarComponent', () => {
     component = fixture.componentInstance;
     tracker = TestBed.inject(ComponentTracker);
     config = TestBed.inject(ScanConfigService);
+    clickAction(fixture, 'toggle-open');
     fixture.detectChanges();
   });
 
@@ -36,14 +36,68 @@ describe('ToolbarComponent', () => {
     expect(component).toBeTruthy();
   });
 
-  it('renders total checks and wasted counts from tracker signals', async () => {
-    tracker.recordRender({}, document.createElement('div'), 'render');
-    tracker.recordRender({}, document.createElement('span'), 'unnecessary');
+  function textOf(selector: string): string {
+    const el = (fixture.nativeElement as HTMLElement).querySelector(selector);
+    return el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+  }
+
+  it('shows only a short status when it is small', () => {
+    const text = () => {
+      fixture.detectChanges();
+      return textOf('.toolbar');
+    };
+    clickAction(fixture, 'toggle-open');
+    expect(text()).toBe('No renders yet');
+    tracker.recordRender({}, document.createElement('div'), 'unnecessary');
+    expect(text()).toBe('100% wasted');
+    config.enabled.set(false);
+    expect(text()).toBe('Scanning is off');
+  });
+
+  describe('summary', () => {
+    it('shows how many renders were wasted', () => {
+      const host = document.createElement('div');
+      for (let i = 0; i < 3; i++) tracker.recordRender({}, host, 'render');
+      tracker.recordRender({}, host, 'unnecessary');
+      fixture.detectChanges();
+      expect(textOf('.toolbar__summary')).toBe(
+        '25% of renders were wasted 3 needed1 wasted (nothing changed)',
+      );
+    });
+
+    it('does not round a few wasted renders down to 0%', () => {
+      const host = document.createElement('div');
+      for (let i = 0; i < 300; i++) tracker.recordRender({}, host, 'render');
+      tracker.recordRender({}, host, 'unnecessary');
+      fixture.detectChanges();
+      expect(textOf('.toolbar__percent')).toBe('<1%');
+    });
+
+    it('says what to do when there are no renders, and when scanning is off', () => {
+      expect(textOf('.toolbar__summary')).toBe('No renders yet. Click around in your app.');
+      config.enabled.set(false);
+      fixture.detectChanges();
+      expect(textOf('.toolbar__summary')).toBe('Scanning is off.');
+    });
+  });
+
+  it('lists the components, most wasted first, with one row for all copies', () => {
+    class Card {}
+    class Menu {}
+    const hosts = [0, 1, 2].map(() => document.body.appendChild(document.createElement('div')));
+    tracker.recordRender(new Card(), hosts[0], 'render');
+    tracker.recordRender(new Card(), hosts[1], 'render');
+    tracker.recordRender(new Menu(), hosts[2], 'unnecessary', ['Card.items']);
+    tracker.snapshotTrackedComponents();
+    clickAction(fixture, 'toggle-expanded');
     fixture.detectChanges();
-    await fixture.whenStable();
-    const values = (fixture.nativeElement as HTMLElement).querySelectorAll('.toolbar__stat-value');
-    expect(values[0].textContent?.trim()).toBe('2');
-    expect(values[1].textContent?.trim()).toBe('1');
+
+    const rows = (fixture.nativeElement as HTMLElement).querySelectorAll('.toolbar__component');
+    expect([...rows].map((row) => row.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+      'Menu 1 wasted of 1 New copy, same data: Card.items',
+      'Card×2 0 wasted of 2',
+    ]);
+    hosts.forEach((host) => host.remove());
   });
 
   describe('panel toggles', () => {
@@ -94,18 +148,36 @@ describe('ToolbarComponent', () => {
   });
 
   describe('config toggles', () => {
-    it('flips config.enabled from the header action', () => {
-      const before = config.enabled();
-      clickAction(fixture, 'toggle-enabled');
-      expect(config.enabled()).toBe(!before);
+    function switches(): HTMLInputElement[] {
+      return [...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLInputElement>('[role=switch]')];
+    }
+
+    it('turns scanning off and on from the header', () => {
+      switches()[0].click();
+      expect(config.enabled()).toBe(false);
+      switches()[0].click();
+      expect(config.enabled()).toBe(true);
+    });
+
+    it('turns the flashes and the render counts off from the options', () => {
+      clickAction(fixture, 'toggle-settings');
+      fixture.detectChanges();
+      switches()[1].click();
+      switches()[2].click();
+      expect([config.showOverlay(), config.showBadges()]).toEqual([false, false]);
+    });
+
+    it('does not move the panel when the header switch is pressed', () => {
+      const before = component['dragPosition']();
+      switches()[0].dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+      document.dispatchEvent(new MouseEvent('pointermove', { clientX: 300, clientY: 300 }));
+      expect(component['dragPosition']()).toEqual(before);
     });
   });
 
   describe('reset stats', () => {
     it('resets tracker totals to zero', () => {
       tracker.recordRender({}, document.createElement('div'), 'render');
-      component['settingsOpen'].set(true);
-      fixture.detectChanges();
       clickAction(fixture, 'reset-stats');
       expect(tracker.totalRenders()).toBe(0);
     });
@@ -142,8 +214,4 @@ describe('ToolbarComponent', () => {
     });
   });
 
-  it('fixture helper makeComponentStats produces valid ComponentStats shape', () => {
-    const stats = makeComponentStats();
-    expect(stats.componentName).toBe('TestComponent');
-  });
 });

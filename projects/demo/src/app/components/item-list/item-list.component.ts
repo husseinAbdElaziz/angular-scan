@@ -1,12 +1,6 @@
 /**
- * ItemListComponent — OnPush with a signal input.
- *
- * The parent passes an `items` input. When the parent re-renders and passes
- * a new array reference (even with identical contents), Angular marks this
- * component dirty and re-renders it → appears as a yellow render.
- *
- * This demonstrates the classic OnPush pitfall: new object references on every
- * render defeat the purpose of OnPush.
+ * Shows a common OnPush problem: the parent sends a new array with the same items,
+ * so Angular checks this component for nothing and you see a red render
  */
 import { ChangeDetectionStrategy, Component, computed, input, signal } from '@angular/core';
 

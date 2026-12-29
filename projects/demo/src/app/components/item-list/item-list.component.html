@@ -5,8 +5,8 @@
   </h3>
   <p class="card__desc">
     Receives an <code>items</code> input. When the parent passes a new array reference each tick
-    (even with same data), Angular checks this component → <strong>yellow render</strong>. Use
-    <code>trackBy</code> and stable references to fix this.
+    (even with same data), Angular checks this component for nothing, so you see a
+    <strong>red render</strong>. Use <code>trackBy</code> and stable references to fix this.
   </p>
 
   <div class="list__stats">

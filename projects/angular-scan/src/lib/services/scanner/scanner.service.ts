@@ -69,13 +69,11 @@ export class ScannerService implements OnDestroy {
     const updates = this.pendingFlush.splice(0);
     if (updates.length === 0) return;
 
-    this.overlay.pruneStaleBadges();
-
-    for (const { instance, hostElement, kind } of updates) {
+    for (const { instance, hostElement, kind, newCopies } of updates) {
       if (this.isToolbarHost(hostElement)) {
         continue;
       }
-      const stats = this.tracker.recordRender(instance, hostElement, kind);
+      const stats = this.tracker.recordRender(instance, hostElement, kind, newCopies);
       this.overlay.onComponentChecked(stats);
     }
     this.tracker.snapshotTrackedComponents();

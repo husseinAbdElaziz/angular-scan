@@ -1,168 +1,59 @@
-import {
-  BADGE_COLORS,
-  clearBadges,
-  createOrUpdateBadge,
-  ensurePositioned,
-  pruneDisconnectedBadges,
-} from './badge';
-import type { RenderKind } from '../models/RenderKind';
+import type { Badge } from '../models/Badge';
+import type { BrowserWindow } from '../models/BrowserWindow';
+import { drawBadges } from './badge';
+import { makeFakeContext, makeHost } from './canvas.fixtures';
 
-describe('badge', () => {
-  describe('createOrUpdateBadge', () => {
-    it.each([
-      { kind: 'render' as RenderKind },
-      { kind: 'unnecessary' as RenderKind },
-    ])('creates a badge div inside the host for $kind', ({ kind }) => {
-      const el = document.createElement('div');
-      document.body.appendChild(el);
+const win = { innerWidth: 800, innerHeight: 600 } as BrowserWindow;
 
-      createOrUpdateBadge(new Map(), el, 1, kind);
+function draw(...badges: Badge[]) {
+  const { ctx, texts } = makeFakeContext();
+  drawBadges(ctx, badges, win);
+  return texts;
+}
 
-      expect(el.querySelector('div')).not.toBeNull();
-      el.remove();
-    });
+describe('drawBadges', () => {
+  afterEach(() => document.body.replaceChildren());
 
-    it('sets aria-hidden="true" and role="presentation"', () => {
-      const el = document.createElement('div');
-      document.body.appendChild(el);
-
-      createOrUpdateBadge(new Map(), el, 1, 'render');
-
-      const badge = el.querySelector('div')!;
-      expect(badge.getAttribute('aria-hidden')).toBe('true');
-      expect(badge.getAttribute('role')).toBe('presentation');
-      el.remove();
-    });
-
-    it.each([
-      { kind: 'render' as RenderKind, expected: BADGE_COLORS.render },
-      { kind: 'unnecessary' as RenderKind, expected: BADGE_COLORS.unnecessary },
-    ])('sets correct background for $kind', ({ kind, expected }) => {
-      const el = document.createElement('div');
-      document.body.appendChild(el);
-
-      createOrUpdateBadge(new Map(), el, 1, kind);
-
-      const bg = (el.querySelector('div') as HTMLElement).style.background;
-      // jsdom normalises hex → rgb(); accept either form
-      expect(bg.replace(/\s/g, '')).toMatch(
-        new RegExp(`${expected}|rgb\\(`, 'i'),
-      );
-      el.remove();
-    });
-
-    it('shows the count as text content', () => {
-      const el = document.createElement('div');
-      document.body.appendChild(el);
-
-      createOrUpdateBadge(new Map(), el, 42, 'render');
-
-      expect((el.querySelector('div') as HTMLElement).textContent).toBe('42');
-      el.remove();
-    });
-
-    it('reuses the same badge element on subsequent calls', () => {
-      const el = document.createElement('div');
-      document.body.appendChild(el);
-      const badges = new Map<Element, HTMLElement>();
-
-      createOrUpdateBadge(badges, el, 1, 'render');
-      createOrUpdateBadge(badges, el, 2, 'render');
-
-      expect(el.querySelectorAll('div')).toHaveLength(1);
-      expect((el.querySelector('div') as HTMLElement).textContent).toBe('2');
-      el.remove();
-    });
-
-    it('registers the badge in the provided map', () => {
-      const el = document.createElement('div');
-      document.body.appendChild(el);
-      const badges = new Map<Element, HTMLElement>();
-
-      createOrUpdateBadge(badges, el, 1, 'render');
-
-      expect(badges.has(el)).toBe(true);
-      el.remove();
-    });
-
-    it('returns the badge HTMLElement', () => {
-      const el = document.createElement('div');
-      document.body.appendChild(el);
-
-      const badge = createOrUpdateBadge(new Map(), el, 1, 'render');
-
-      expect(badge).toBeInstanceOf(HTMLElement);
-      el.remove();
-    });
+  it.each([
+    { name: 'only the renders when nothing was wasted', width: 300, wasted: 0, expected: ['14'] },
+    { name: 'the word "wasted" on a wide component', width: 300, wasted: 3, expected: ['14', '3 wasted'] },
+    { name: 'only the numbers on a small component', width: 100, wasted: 3, expected: ['14', '3'] },
+  ])('shows $name', ({ width, wasted, expected }) => {
+    const texts = draw({ host: makeHost(50, 100, width, 40), renders: 14, wasted });
+    expect(texts.map((t) => t.text)).toEqual(expected);
   });
 
-  describe('clearBadges', () => {
-    it('removes all badge elements from the DOM', () => {
-      const el1 = document.createElement('div');
-      const el2 = document.createElement('span');
-      document.body.append(el1, el2);
-      const badges = new Map<Element, HTMLElement>();
+  it('sits above the component, and goes inside at the top of the screen', () => {
+    const [low] = draw({ host: makeHost(50, 100, 300, 40), renders: 1, wasted: 0 });
+    expect(low.y).toBeLessThan(100);
 
-      createOrUpdateBadge(badges, el1, 1, 'render');
-      createOrUpdateBadge(badges, el2, 1, 'unnecessary');
-      clearBadges(badges);
-
-      expect(el1.querySelector('div')).toBeNull();
-      expect(el2.querySelector('div')).toBeNull();
-      el1.remove();
-      el2.remove();
-    });
-
-    it('clears the badges map', () => {
-      const el = document.createElement('div');
-      document.body.appendChild(el);
-      const badges = new Map<Element, HTMLElement>();
-
-      createOrUpdateBadge(badges, el, 1, 'render');
-      clearBadges(badges);
-
-      expect(badges.size).toBe(0);
-      el.remove();
-    });
+    const [top] = draw({ host: makeHost(50, 0, 300, 40), renders: 1, wasted: 0 });
+    expect(top.y).toBeGreaterThan(0);
   });
 
-  describe('pruneDisconnectedBadges', () => {
-    it('removes map entries for hosts no longer in the document', () => {
-      const el = document.createElement('div');
-      document.body.appendChild(el);
-      const badges = new Map<Element, HTMLElement>();
-
-      createOrUpdateBadge(badges, el, 1, 'render');
-      el.remove();
-
-      pruneDisconnectedBadges(badges, document);
-
-      expect(badges.size).toBe(0);
-    });
-
-    it('keeps badges for hosts still connected', () => {
-      const el = document.createElement('div');
-      document.body.appendChild(el);
-      const badges = new Map<Element, HTMLElement>();
-
-      createOrUpdateBadge(badges, el, 1, 'render');
-      pruneDisconnectedBadges(badges, document);
-
-      expect(badges.has(el)).toBe(true);
-      el.remove();
-    });
+  it('puts the badges of a parent and its child side by side', () => {
+    const [parent, child] = draw(
+      { host: makeHost(50, 100, 300, 40), renders: 11, wasted: 0 },
+      { host: makeHost(50, 100, 300, 40), renders: 22, wasted: 0 },
+    );
+    expect(child.y).toBe(parent.y);
+    expect(child.x).toBeLessThan(parent.x - 12);
   });
 
-  describe('ensurePositioned', () => {
-    it('sets position:relative when the element is statically positioned', () => {
-      const el = document.createElement('div');
-      document.body.appendChild(el);
+  it('hides a badge that would land on another component', () => {
+    const texts = draw(
+      { host: makeHost(100, 100, 40, 20), renders: 11, wasted: 0 },
+      { host: makeHost(142, 100, 10, 20), renders: 22, wasted: 0 },
+    );
+    expect(texts.map((t) => t.text)).toEqual(['11']);
+  });
 
-      ensurePositioned(el);
-
-      expect((el as HTMLElement).style.position).toBe('relative');
-      el.remove();
-    });
-
+  it.each([
+    { name: 'has no renders', make: () => makeHost(50, 100, 300, 40), renders: 0 },
+    { name: 'has no size', make: () => makeHost(50, 100, 0, 0), renders: 1 },
+    { name: 'is off the screen', make: () => makeHost(50, 900, 300, 40), renders: 1 },
+    { name: 'left the page', make: () => document.createElement('div'), renders: 1 },
+  ])('draws nothing when the component $name', ({ make, renders }) => {
+    expect(draw({ host: make(), renders, wasted: 0 })).toEqual([]);
   });
 });

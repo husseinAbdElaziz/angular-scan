@@ -1,15 +1,13 @@
 import { isDevMode } from '@angular/core';
 import type { AngularScanOptions } from './models/AngularScanOptions';
-import { clearBadges, createOrUpdateBadge, pruneDisconnectedBadges } from './overlay/badge';
+import type { Badge } from './models/Badge';
 import { createCanvasOverlay } from './overlay/canvas-overlay';
 import { createTickProfiler } from './utils/create-tick-profiler/create-tick-profiler';
 import { getNgDebugApi } from './utils/ng-debug/ng-debug';
 
 /**
- * Imperative API for angular-scan.
- *
- * Use this when you cannot modify application providers (e.g. micro-frontends,
- * third-party apps). Call before `bootstrapApplication()`.
+ * Starts angular-scan when you can't change the app providers, for example in
+ * micro-frontends or third-party apps. Call it before `bootstrapApplication()`
  *
  * ```ts
  * // main.ts
@@ -18,7 +16,7 @@ import { getNgDebugApi } from './utils/ng-debug/ng-debug';
  * bootstrapApplication(AppComponent, appConfig);
  * ```
  *
- * @returns A teardown function that stops scanning and removes the overlay.
+ * @returns A function that stops the scan and removes the overlay
  */
 export function scan(options: AngularScanOptions = {}): () => void {
   if (!isDevMode()) {
@@ -42,23 +40,25 @@ export function scan(options: AngularScanOptions = {}): () => void {
 
   const durationMs = options.flashDurationMs ?? 500;
   const showBadges = options.showBadges !== false;
-  const overlay = createCanvasOverlay(document, window);
-  const renderCounts = new WeakMap<object, number>();
-  const badges = new Map<Element, HTMLElement>();
+  const badges = new Map<Element, Badge>();
+  const overlay = createCanvasOverlay(document, window, () => (showBadges ? badges.values() : []));
 
   const teardown = createTickProfiler({
     ng,
     body: document.body,
     onUpdates: (updates) => {
       queueMicrotask(() => {
-        pruneDisconnectedBadges(badges, document);
-        for (const { instance, hostElement, kind } of updates) {
-          const count = (renderCounts.get(instance) ?? 0) + 1;
-          renderCounts.set(instance, count);
-          overlay.flash(hostElement, kind, durationMs);
-          if (showBadges) {
-            createOrUpdateBadge(badges, hostElement, count, kind);
-          }
+        for (const host of badges.keys()) {
+          if (!host.isConnected) badges.delete(host);
+        }
+        for (const { hostElement: host, kind } of updates) {
+          const { renders, wasted } = badges.get(host) ?? { renders: 0, wasted: 0 };
+          badges.set(host, {
+            host,
+            renders: renders + 1,
+            wasted: wasted + (kind === 'unnecessary' ? 1 : 0),
+          });
+          overlay.flash(host, kind, durationMs);
         }
       });
     },
@@ -67,6 +67,5 @@ export function scan(options: AngularScanOptions = {}): () => void {
   return () => {
     teardown();
     overlay.detach();
-    clearBadges(badges);
   };
 }

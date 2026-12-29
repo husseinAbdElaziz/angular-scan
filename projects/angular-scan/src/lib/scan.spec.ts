@@ -1,7 +1,13 @@
+import { ApplicationRef, ChangeDetectorRef, Component, createComponent, EnvironmentInjector } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
 import type { BrowserWindow } from './models/BrowserWindow';
+import { makeFakeContext, makeHost } from './overlay/canvas.fixtures';
 import { scan } from './scan';
 
 type WindowWithNg = BrowserWindow & { ng?: unknown };
+
+@Component({ selector: 'scan-never-changes', template: '<b>hello</b>' })
+class NeverChanges {}
 
 describe('scan', () => {
   let originalNg: unknown;
@@ -79,5 +85,35 @@ describe('scan', () => {
       teardown();
       expect(document.body.querySelector('canvas')).toBeNull();
     });
+  });
+
+  it('shows the renders and the wasted renders on a real component', async () => {
+    const { ctx, texts } = makeFakeContext();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as null);
+    const appRef = TestBed.inject(ApplicationRef);
+    const host = makeHost(50, 100, 300, 40);
+    const ref = createComponent(NeverChanges, {
+      hostElement: host,
+      environmentInjector: TestBed.inject(EnvironmentInjector),
+    });
+    appRef.attachView(ref.hostView);
+    appRef.tick();
+    const requestFrame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
+    const stop = scan();
+    // Angular asks for frames too. The first one is from the overlay
+    const drawFrame = requestFrame.mock.calls[0][0];
+
+    for (let i = 0; i < 3; i++) {
+      ref.injector.get(ChangeDetectorRef).markForCheck();
+      appRef.tick();
+      await Promise.resolve();
+    }
+    drawFrame(0);
+
+    expect(texts.map((t) => t.text)).toEqual(['3', '3 wasted']);
+    stop();
+    ref.destroy();
+    host.remove();
+    vi.restoreAllMocks();
   });
 });

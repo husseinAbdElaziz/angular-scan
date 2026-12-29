@@ -8,7 +8,6 @@ export interface NgDebugApi {
     callback: ((event: number, instance: object | null, context?: unknown) => void) | null,
   ) => () => void;
   getDirectiveMetadata?: (instance: object) => unknown;
-  version?: { full: string } | string;
 }
 
 declare global {
@@ -29,11 +28,12 @@ export function getNgDebugApi(): NgDebugApi | null {
 
 export function probeAngular(): DetectionState {
   if (typeof window === 'undefined') return { mode: 'no' };
-  const ng = window.ng;
-  if (!ng) return { mode: 'no' };
-  if (typeof ng.ɵsetProfiler !== 'function') {
-    return { mode: 'prod' };
-  }
-  const v = typeof ng.version === 'string' ? ng.version : ng.version?.full;
-  return v ? { mode: 'yes', angularVersion: v } : { mode: 'yes' };
+  // Angular writes its version on the root element, in dev and in production
+  const angularVersion =
+    document.querySelector('[ng-version]')?.getAttribute('ng-version') ?? undefined;
+  if (typeof window.ng?.ɵsetProfiler === 'function') return { mode: 'yes', angularVersion };
+  // With SSR the version is already in the HTML before the app starts
+  // So wait for the page to load before we call it a production build
+  if (angularVersion && document.readyState === 'complete') return { mode: 'prod', angularVersion };
+  return { mode: 'no' };
 }

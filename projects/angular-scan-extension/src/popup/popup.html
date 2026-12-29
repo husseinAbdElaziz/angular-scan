@@ -6,79 +6,169 @@
     <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
-    <header>
-      <h1>Angular Scan</h1>
-      <span id="version">v0.1.1</span>
+    <header class="top">
+      <img src="../assets/icons/48.png" alt="" width="28" height="28" />
+      <div class="top__text">
+        <h1>Angular Scan</h1>
+        <p id="site" class="muted"></p>
+      </div>
+      <button
+        type="button"
+        class="icon-button"
+        id="open-panel"
+        aria-label="Keep open in the side panel"
+        title="Keep open in the side panel"
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" />
+          <path d="M10 2.5v11" />
+        </svg>
+      </button>
+      <label class="switch" id="enabled-label" hidden>
+        <span id="enabled-text">Off</span>
+        <input type="checkbox" role="switch" id="enabled" aria-label="Scan this site" />
+      </label>
     </header>
 
-    <section id="detection" class="status status--unknown">
-      <span class="status__dot"></span>
-      <span class="status__text">Detecting…</span>
-    </section>
+    <main>
+      <section id="message" class="message">
+        <h2 id="message-title">Looking for Angular…</h2>
+        <p id="message-text" class="muted"></p>
+        <button id="start" type="button" class="button button--main" hidden>Start scanning</button>
+      </section>
 
-    <section class="toggle">
-      <label>
-        <input type="checkbox" id="enabled" />
-        <span>Enable on this site</span>
-      </label>
-    </section>
-
-    <section class="stats">
-      <div class="stat">
-        <dt>Checks</dt>
-        <dd id="stat-checks">0</dd>
-      </div>
-      <div class="stat">
-        <dt>Wasted</dt>
-        <dd id="stat-wasted">0</dd>
-      </div>
-      <div class="stat">
-        <dt>Tick ms</dt>
-        <dd id="stat-duration">0</dd>
-      </div>
-    </section>
-
-    <section class="settings">
-      <h2>Settings</h2>
-      <label><input type="checkbox" id="opt-overlay" /> Flash overlay</label>
-      <label><input type="checkbox" id="opt-badges" /> Render badges</label>
-      <label><input type="checkbox" id="opt-log" /> Log to console</label>
-      <label class="slider">
-        <span>Flash <output id="opt-flash-out">500</output> ms</span>
-        <input type="range" id="opt-flash" min="100" max="2000" step="50" />
-      </label>
-    </section>
-
-    <section class="report" id="report-section">
-      <header class="report__header">
-        <h2>Components <small id="report-hint">(row → flash · name → copy path)</small></h2>
-        <div class="report__actions">
-          <button id="report-refresh" type="button" title="Refresh">↻</button>
-          <button id="report-open" type="button" title="Open full report reader">📊 Report</button>
-          <button id="report-export-json" type="button" title="Download JSON">JSON</button>
-          <button id="report-export-csv" type="button" title="Download CSV">CSV</button>
+      <div id="results" hidden>
+        <div class="recording" id="recording" hidden>
+          <span id="recording-text" role="status"></span>
+          <button id="recording-action" type="button" class="button"></button>
         </div>
-      </header>
-      <table class="report__table">
-        <thead>
-          <tr>
-            <th data-sort="name">Name</th>
-            <th data-sort="renders" class="num">Renders</th>
-            <th data-sort="wasted" class="num">Wasted</th>
-            <th data-sort="rps5s" class="num" title="Renders / sec last 5s">Rate</th>
-            <th data-sort="rpsPeak" class="num" title="Peak renders / sec">Peak</th>
-            <th data-sort="source">Source</th>
-          </tr>
-        </thead>
-        <tbody id="report-body">
-          <tr><td colspan="6" class="report__empty">No data — enable scanning.</td></tr>
-        </tbody>
-      </table>
-    </section>
+        <section class="summary" aria-label="Summary">
+          <p class="summary__main">
+            <strong id="wasted-percent">0%</strong> <span id="summary-text"></span>
+          </p>
+          <div class="bar bar--big" id="summary-bar"></div>
+          <p class="legend">
+            <span><b id="needed-count">0</b> needed</span>
+            <span class="legend__wasted"><b id="wasted-count">0</b> wasted (nothing changed)</span>
+          </p>
+          <p class="muted" id="fps" title="Frames per second. 60 looks smooth on most screens."></p>
+        </section>
 
-    <footer>
-      <button id="reset" type="button">Reset stats</button>
-    </footer>
+        <section class="list" aria-labelledby="list-title">
+          <h2 id="list-title">Components <span class="muted">most wasted first</span></h2>
+          <ul id="components" aria-labelledby="list-title"></ul>
+        </section>
+
+        <details class="options">
+          <summary>Options</summary>
+          <label class="option">
+            <input type="checkbox" id="opt-overlay" />
+            <span
+              >Flash components on the page
+              <small class="muted">yellow = needed, red = wasted</small></span
+            >
+          </label>
+          <label class="option">
+            <input type="checkbox" id="opt-badges" />
+            <span>Show render counts on the page</span>
+          </label>
+          <label class="option">
+            <input type="checkbox" id="opt-heatmap" />
+            <span>Heatmap <small class="muted">darker red = more wasted renders</small></span>
+          </label>
+          <label class="option">
+            <input type="checkbox" id="opt-log" />
+            <span>Log renders to the console</span>
+          </label>
+          <label class="option option--slider">
+            <span>Flash length</span>
+            <input type="range" id="opt-flash" min="100" max="2000" step="50" />
+            <output id="opt-flash-out"></output>
+          </label>
+          <label class="option option--field">
+            <span>Open files in</span>
+            <select id="opt-editor">
+              <option value="vscode">VS Code</option>
+              <option value="cursor">Cursor</option>
+              <option value="webstorm">WebStorm</option>
+            </select>
+          </label>
+          <label class="option option--field">
+            <span>Project folder</span>
+            <input
+              type="text"
+              id="opt-folder"
+              placeholder="/Users/me/my-app"
+              spellcheck="false"
+              autocomplete="off"
+            />
+          </label>
+          <p class="muted">
+            Last change detection: <span id="tick-time">–</span> · Version
+            <span id="version"></span>
+          </p>
+        </details>
+
+        <footer class="actions">
+          <button id="report-open" type="button" class="button button--main">
+            Open full report
+          </button>
+          <button
+            id="record"
+            type="button"
+            class="button"
+            title="Count from zero, until you press Stop"
+          >
+            Record
+          </button>
+          <button id="reset" type="button" class="button">Reset counts</button>
+        </footer>
+      </div>
+    </main>
+
+    <div id="toast" class="toast" role="status"></div>
+
+    <template id="row">
+      <li class="row">
+        <div class="row__text">
+          <p class="row__name">
+            <button
+              type="button"
+              class="row-toggle"
+              data-action="why"
+              aria-expanded="false"
+              title="Why did it render?"
+            >
+              <span data-name></span>
+            </button>
+            <small class="muted" data-copies></small>
+          </p>
+          <p class="row__source">
+            <button type="button" class="source-link" data-action="open" data-source></button>
+          </p>
+        </div>
+        <div class="row__numbers">
+          <p data-numbers></p>
+          <div class="bar" data-bar></div>
+        </div>
+        <div class="row__actions">
+          <button type="button" class="icon-button" data-action="show">
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <circle cx="8" cy="8" r="4.5" />
+              <path d="M8 1v3M8 12v3M1 8h3M12 8h3" />
+            </svg>
+          </button>
+          <button type="button" class="icon-button" data-action="copy">
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
+              <path d="M10.5 3.5v-1h-8v8h1" />
+            </svg>
+          </button>
+        </div>
+        <p class="row__hint" data-hint hidden></p>
+        <ul class="why" data-why hidden></ul>
+      </li>
+    </template>
 
     <script type="module" src="popup.ts"></script>
   </body>

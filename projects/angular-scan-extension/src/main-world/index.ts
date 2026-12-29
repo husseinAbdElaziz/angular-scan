@@ -14,7 +14,7 @@ declare global {
 }
 
 if (window.__angularScanBridge) {
-  // Already instrumented — skip to avoid double registration
+  // Already running, don't register twice
 } else {
   init();
 }
@@ -25,14 +25,16 @@ function init(): void {
   let attempts = 0;
   const maxAttempts = 20;
 
-  const settle = (): void => {
+  const announce = (): void => {
     detected = probeAngular();
     emit({ ns: NS, dir: 'out', cmd: 'detected', payload: detected });
-    if (detected.mode === 'yes') {
-      attachListener();
-      return;
-    }
-    if (detected.mode !== 'no' || attempts >= maxAttempts) return;
+  };
+
+  const settle = (): void => {
+    announce();
+    // Angular is ready a bit before the root element gets its version, so keep looking
+    if (detected.mode === 'yes' && detected.angularVersion) return;
+    if (attempts >= maxAttempts) return;
     attempts++;
     setTimeout(settle, 500);
   };
@@ -47,6 +49,11 @@ function init(): void {
   };
 
   const handle = (msg: PageInbound): void => {
+    if (msg.cmd === 'probe') {
+      announce();
+      return;
+    }
+    if (detected.mode !== 'yes') return;
     switch (msg.cmd) {
       case 'init': {
         if (!scanner) scanner = new Scanner({ ...DEFAULT_OPTIONS, ...msg.payload });
@@ -70,13 +77,19 @@ function init(): void {
         ack(msg.id);
         return;
       }
+      case 'pause': {
+        scanner?.setPaused(msg.paused);
+        ack(msg.id);
+        return;
+      }
       case 'getReport': {
         const payload = scanner?.report() ?? [];
-        emit({ ns: NS, dir: 'out', cmd: 'report', payload, id: msg.id });
+        const fps = scanner?.fps() ?? { now: null, lowest: null };
+        emit({ ns: NS, dir: 'out', cmd: 'report', payload, fps, id: msg.id });
         return;
       }
       case 'highlight': {
-        scanner?.highlight(msg.componentId);
+        scanner?.highlight(msg.componentIds);
         ack(msg.id);
         return;
       }
@@ -86,13 +99,14 @@ function init(): void {
   };
 
   window.__angularScanBridge = {
-    version: '0.1.1',
+    version: '0.2.0',
     stop: () => {
       scanner?.stop();
       scanner = null;
     },
   };
 
+  attachListener();
   settle();
 }
 

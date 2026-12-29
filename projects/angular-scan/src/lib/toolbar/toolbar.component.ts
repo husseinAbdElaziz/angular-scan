@@ -16,18 +16,12 @@ import {
   DEFAULT_FLOATING_PANEL_MARGIN_PX,
   buildFloatingPanelHostStyles,
 } from '../utils/floating-panel-host-styles/floating-panel-host-styles';
-import {
-  ToolbarSettingToggleComponent,
-  type ToolbarConfigToggleKey,
-} from './toolbar-setting-toggle.component';
+import { groupComponents } from '../utils/group-components/group-components';
+import { ToolbarSettingToggleComponent } from './toolbar-setting-toggle.component';
 
 type PanelSection = 'expanded' | 'settings';
 
-type ToolbarAction =
-  | 'toggle-enabled'
-  | 'toggle-settings'
-  | 'toggle-expanded'
-  | 'reset-stats';
+type ToolbarAction = 'toggle-open' | 'toggle-settings' | 'toggle-expanded' | 'reset-stats';
 
 @Component({
   selector: 'angular-scan-toolbar',
@@ -46,48 +40,42 @@ export class ToolbarComponent {
   private readonly hostEl = inject(ElementRef<HTMLElement>);
   private readonly destroyRef = inject(DestroyRef);
 
-  protected readonly tracker = inject(ComponentTracker);
-  protected readonly config = inject(ScanConfigService);
+  private readonly tracker = inject(ComponentTracker);
+  private readonly config = inject(ScanConfigService);
 
   protected readonly enabled = this.config.enabled;
-  protected readonly showOverlay = this.config.showOverlay;
-  protected readonly showBadges = this.config.showBadges;
   protected readonly flashDurationMs = this.config.flashDurationMs;
+  protected readonly renders = this.tracker.totalRenders;
+  protected readonly wasted = this.tracker.totalUnnecessary;
 
+  /** Starts small, so it doesn't cover the app */
+  protected readonly open = signal(false);
   protected readonly expanded = signal(false);
   protected readonly settingsOpen = signal(false);
   protected readonly dragPosition = signal<{ left: number; top: number } | null>(null);
 
-  protected readonly settingToggles: ReadonlyArray<{ key: ToolbarConfigToggleKey; label: string }> = [
-    { key: 'enabled', label: 'Enable scanning' },
-    { key: 'showOverlay', label: 'Flash overlay' },
-    { key: 'showBadges', label: 'Render badges' },
-  ];
+  protected readonly wastedPercent = computed(() => {
+    const percent = (this.wasted() / this.renders()) * 100;
+    return percent > 0 && percent < 1 ? '<1%' : `${Math.round(percent)}%`;
+  });
+
+  /** The text of the small toolbar */
+  protected readonly status = computed(() => {
+    if (!this.enabled()) return 'Scanning is off';
+    return this.renders() ? `${this.wastedPercent()} wasted` : 'No renders yet';
+  });
+
+  protected readonly groups = computed(() => groupComponents(this.tracker.trackedComponents()));
+  protected readonly maxRenders = computed(() => Math.max(...this.groups().map((g) => g.renders)));
 
   protected readonly hostStyles = computed(() =>
     buildFloatingPanelHostStyles(this.dragPosition(), DEFAULT_FLOATING_PANEL_MARGIN_PX),
   );
 
-  protected readonly scanningPausedTitle = computed(() =>
-    this.enabled() ? 'Pause scanning' : 'Resume scanning',
-  );
-
-  protected readonly scanningToggleIcon = computed(() => (this.enabled() ? '⏸' : '▶'));
-
-  protected readonly expandInspectorTitle = computed(() =>
-    this.expanded() ? 'Collapse inspector' : 'Expand inspector',
-  );
-
-  protected readonly expandInspectorIcon = computed(() => (this.expanded() ? '▼' : '▲'));
-
-  protected readonly flashDurationText = computed(() => `${this.flashDurationMs()}ms`);
-
-  protected readonly showWastedWarning = computed(() => this.tracker.totalUnnecessary() > 0);
-
   private readonly panelDrag: FloatingPanelDrag;
 
   private readonly toolbarActions: Record<ToolbarAction, () => void> = {
-    'toggle-enabled': () => this.enabled.update((value) => !value),
+    'toggle-open': () => this.open.update((value) => !value),
     'toggle-settings': () => this.togglePanel('settings'),
     'toggle-expanded': () => this.togglePanel('expanded'),
     'reset-stats': () => this.tracker.reset(),
@@ -102,10 +90,16 @@ export class ToolbarComponent {
     this.destroyRef.onDestroy(() => this.panelDrag.destroy());
 
     afterRenderEffect(() => {
+      this.open();
       this.expanded();
       this.settingsOpen();
       this.ensurePanelInViewport();
     });
+  }
+
+  /** The yellow part of a bar */
+  protected neededPart(renders: number, wasted: number): string {
+    return `${((renders - wasted) / renders) * 100}%`;
   }
 
   protected onHostClick(event: Event): void {
@@ -131,7 +125,7 @@ export class ToolbarComponent {
     if (!target.closest('[data-toolbar-drag-handle]')) {
       return;
     }
-    if (target.closest('button')) {
+    if (target.closest('label, button')) {
       return;
     }
     this.panelDrag.onPointerDown(event);

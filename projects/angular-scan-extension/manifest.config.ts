@@ -22,23 +22,24 @@ export default defineManifest({
       128: 'src/assets/icons/128.png',
     },
   },
+  side_panel: {
+    default_path: 'src/popup/popup.html',
+  },
   background: {
     service_worker: 'src/background/index.ts',
     type: 'module',
   },
   content_scripts: [
-    // ISOLATED-world bridge: relays messages between the page and the background.
-    // Declared first so its window 'message' listener is attached before the
-    // MAIN-world script below starts emitting.
+    // Passes messages between the page and the background
+    // Keep it first, it must listen before the scanner below starts to send
     {
       matches: ['<all_urls>'],
       js: ['src/content/index.ts'],
       run_at: 'document_start',
       all_frames: true,
     },
-    // MAIN-world scanner: needs the page's real `window.ng`. Declared statically
-    // (not injected via chrome.scripting) so it runs deterministically at
-    // document_start on first load, including already-open tabs after install.
+    // The scanner runs in the page itself, because it needs the real `window.ng`
+    // It is here and not in chrome.scripting, so it always starts with the page
     {
       matches: ['<all_urls>'],
       js: ['src/main-world/index.ts'],
@@ -47,6 +48,8 @@ export default defineManifest({
       world: 'MAIN',
     },
   ],
-  permissions: ['storage'],
+  // Our pages use light-dark() in the CSS
+  minimum_chrome_version: '123',
+  permissions: ['storage', 'sidePanel'],
   host_permissions: ['<all_urls>'],
 });

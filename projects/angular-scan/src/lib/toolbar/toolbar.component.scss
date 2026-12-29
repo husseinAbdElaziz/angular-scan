@@ -1,198 +1,275 @@
-@use './toolbar-settings.shared' as *;
-
+/* Same colors as the badges and the dark mode of the Chrome extension */
 :host {
-    position: fixed;
-    z-index: 2147483647;
-    font-family: ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, Consolas, monospace;
-    font-size: 11px;
-    line-height: 1.4;
-    touch-action: none;
-  }
+  /* Don't take fonts and colors from the app */
+  all: initial;
+  --surface: #191919;
+  --surface-2: #2a2a2c;
+  --line: #343437;
+  --control-line: #7d7d85;
+  --text: #efefef;
+  --text-2: #a6a6ad;
+  --needed: #d28e05;
+  --wasted: #dc3c3d;
+  --on: #0aac23;
+  --focus: #6aabf1;
 
-  .toolbar {
-    background: #0f1117;
-    color: #c9d1d9;
-    border: 1px solid #30363d;
-    border-radius: 8px;
-    min-width: 200px;
-    max-width: 300px;
-    box-shadow:
-      0 8px 24px rgba(0, 0, 0, 0.45),
-      0 2px 8px rgba(0, 0, 0, 0.3);
-    overflow: hidden;
-  }
+  position: fixed;
+  z-index: 2147483647;
+  color: var(--text);
+  color-scheme: dark;
+  font:
+    13px/1.45 system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
 
-  .toolbar__header {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    padding: 5px 8px;
-    border-bottom: 1px solid #21262d;
-    cursor: grab;
-    user-select: none;
-  }
+/* Undo the global styles of the app, like `button { width: 100% }` */
+/* Not for the logo: `revert` would remove its shape */
+*:not(svg, path) {
+  all: revert;
+  box-sizing: border-box;
+}
 
-  .toolbar__header:active {
-    cursor: grabbing;
-  }
+.toolbar {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+}
 
-  .toolbar__header .toolbar__btn {
-    cursor: pointer;
-    user-select: none;
-  }
+.toolbar--open {
+  width: min(320px, calc(100vw - 32px));
+}
 
-  .toolbar__logo {
-    color: #58a6ff;
-    font-size: 12px;
-  }
+.toolbar__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 12px;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
 
-  .toolbar__title {
-    font-weight: 600;
-    color: #58a6ff;
-    flex: 1;
-    letter-spacing: 0.02em;
-  }
+.toolbar__header:active {
+  cursor: grabbing;
+}
 
-  .toolbar__btn {
-    background: transparent;
-    border: 1px solid #30363d;
-    color: #8b949e;
-    border-radius: 4px;
-    cursor: pointer;
-    padding: 2px 6px;
-    font-size: 10px;
-    transition: color 0.15s, border-color 0.15s;
-  }
+.toolbar__logo {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  fill: none;
+}
 
-  .toolbar__btn:hover {
-    color: #c9d1d9;
-    border-color: #58a6ff;
-  }
+.toolbar__logo-shield {
+  fill: var(--wasted);
+}
 
-  .toolbar__btn:focus-visible {
-    outline: 2px solid #58a6ff;
-    outline-offset: 2px;
-  }
+.toolbar__logo-pulse {
+  stroke: #ffffff;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 
-  .toolbar__stats {
-    display: flex;
-    gap: 12px;
-    padding: 5px 8px;
-  }
+.toolbar__title {
+  flex: 1;
+  font-weight: 600;
+}
 
-  .toolbar__stat {
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-  }
+.toolbar__summary {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-top: 1px solid var(--line);
+}
 
-  .toolbar__stat-label {
-    color: #8b949e;
-    font-size: 9px;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-  }
+.toolbar__percent {
+  margin-right: 2px;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.1;
+}
 
-  .toolbar__stat-value {
-    color: #c9d1d9;
-  }
+/* Yellow part = needed renders, red part = wasted renders */
+.toolbar__bar {
+  display: block;
+  min-width: 3px;
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(
+    to right,
+    var(--needed) calc(var(--needed-part) - 1px),
+    transparent 0 calc(var(--needed-part) + 1px),
+    var(--wasted) 0
+  );
+}
 
-  .toolbar__stat--warn .toolbar__stat-value {
-    color: #f85149;
-  }
+.toolbar__bar--big {
+  height: 10px;
+}
 
-  .toolbar__inspector {
-    max-height: 220px;
-    overflow-y: auto;
-    border-top: 1px solid #21262d;
-  }
+.toolbar__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
 
-  .toolbar__inspector::-webkit-scrollbar {
-    width: 4px;
-  }
+.toolbar__legend-needed::before,
+.toolbar__legend-wasted::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 3px;
+  background: var(--needed);
+}
 
-  .toolbar__inspector::-webkit-scrollbar-track {
-    background: transparent;
-  }
+.toolbar__legend-wasted::before {
+  background: var(--wasted);
+}
 
-  .toolbar__inspector::-webkit-scrollbar-thumb {
-    background: #30363d;
-    border-radius: 2px;
-  }
+.toolbar__count {
+  font-weight: 700;
+}
 
-  .toolbar__component {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 3px 8px;
-    border-bottom: 1px solid #161b22;
-    transition: background 0.1s;
-  }
+.toolbar__inspector {
+  max-height: min(240px, 40vh);
+  margin: 0;
+  padding: 4px 0;
+  overflow-y: auto;
+  border-top: 1px solid var(--line);
+  list-style: none;
+}
 
-  .toolbar__component:hover {
-    background: #161b22;
-  }
+.toolbar__component {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  padding: 6px 12px;
+}
 
-  .toolbar__component--warn {
-    background: rgba(248, 81, 73, 0.06);
-  }
+.toolbar__component-name {
+  /* Leave room for the numbers, so they stay on the same line */
+  max-width: calc(100% - 164px);
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
-  .toolbar__component-name {
-    flex: 1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: #8b949e;
-  }
+.toolbar__component-copies {
+  color: var(--text-2);
+}
 
-  .toolbar__component-count {
-    font-weight: 600;
-    color: #ffa657;
-    min-width: 20px;
-    text-align: right;
-  }
+.toolbar__component-renders {
+  flex: none;
+  width: 124px;
+  margin-left: auto;
+}
 
-  .toolbar__component-wasted {
-    color: #f85149;
-    font-size: 9px;
-    font-weight: 600;
-  }
+.toolbar__component-hint {
+  width: 100%;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
 
-  .toolbar__settings {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: 8px;
-    border-top: 1px solid #21262d;
-  }
+.toolbar__empty {
+  padding: 6px 12px;
+  color: var(--text-2);
+}
 
-  .toolbar__slider {
-    width: 100%;
-    accent-color: #58a6ff;
-    cursor: pointer;
-    height: 4px;
-  }
+.toolbar__settings {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-top: 1px solid var(--line);
+}
 
-  .toolbar__reset {
-    background: transparent;
-    border: 1px solid #30363d;
-    color: #8b949e;
-    border-radius: 4px;
-    cursor: pointer;
-    padding: 3px 8px;
-    font-size: 10px;
-    font-family: inherit;
-    margin-top: 2px;
-    transition: color 0.15s, border-color 0.15s;
-    align-self: flex-start;
-  }
+.toolbar__duration {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 24px;
+}
 
-  .toolbar__reset:hover {
-    color: #f85149;
-    border-color: #f85149;
-  }
+.toolbar__slider {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--on);
+  cursor: pointer;
+}
 
-  .toolbar__reset:focus-visible {
-    outline: 2px solid #58a6ff;
-    outline-offset: 2px;
-  }
+.toolbar__duration-value {
+  min-width: 54px;
+  text-align: right;
+}
+
+.toolbar__actions {
+  display: flex;
+  gap: 4px;
+  padding: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.toolbar__btn {
+  all: unset;
+  box-sizing: border-box;
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.toolbar__btn:hover,
+.toolbar__actions .toolbar__btn[aria-expanded='true'] {
+  background: var(--surface-2);
+}
+
+.toolbar__btn--last {
+  margin-left: auto;
+}
+
+.toolbar__btn--icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  padding: 0;
+}
+
+.toolbar__chevron {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.toolbar--open .toolbar__chevron {
+  rotate: 180deg;
+}
+
+.toolbar__btn:focus-visible,
+.toolbar__slider:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.toolbar__inspector:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}

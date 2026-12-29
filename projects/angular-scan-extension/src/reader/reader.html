@@ -2,77 +2,157 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Angular Scan — Report Reader</title>
+    <title>Angular Scan report</title>
+    <link rel="icon" href="../assets/icons/32.png" />
     <link rel="stylesheet" href="reader.css" />
   </head>
   <body>
-    <main class="page">
-      <header class="page__header">
-        <h1>Angular Scan — Report</h1>
-        <p class="source-label" id="source-label">No report loaded</p>
-      </header>
+    <header class="top">
+      <img src="../assets/icons/48.png" alt="" width="32" height="32" />
+      <div class="top__text">
+        <h1>Angular Scan report</h1>
+        <p id="source-label" class="muted"></p>
+      </div>
+      <button id="open-file" type="button" class="button">Open file</button>
+      <button id="compare" type="button" class="button" title="Pick a saved report to compare with">
+        Compare
+      </button>
+      <button id="save-json" type="button" class="button">Save JSON</button>
+      <button id="save-csv" type="button" class="button">Save CSV</button>
+      <input type="file" id="file-input" accept=".json,.csv" aria-label="Report file" hidden />
+    </header>
 
-      <section class="source" aria-label="Report source">
-        <div class="source__modes" role="radiogroup" aria-label="Source mode">
-          <label><input type="radio" name="mode" id="mode-live" value="live" checked /> Live tab</label>
-          <label><input type="radio" name="mode" id="mode-file" value="file" /> Upload file</label>
-        </div>
+    <main>
+      <div class="toolbar" id="live-bar">
+        <label class="field"
+          >Tab
+          <select id="tab-select"></select
+        ></label>
+        <label class="switch">
+          <input type="checkbox" role="switch" id="auto" checked />
+          <span>Live updates</span>
+        </label>
+      </div>
+      <div class="toolbar" id="file-bar" hidden>
+        <span>You are viewing a saved file.</span>
+        <button id="back-to-live" type="button" class="button">Back to live tabs</button>
+      </div>
 
-        <div class="source__panel" id="panel-live">
-          <label class="field">
-            <span class="sr-only">Tab</span>
-            <select id="tab-select" aria-label="Choose a tab"></select>
-          </label>
-          <button id="refresh" type="button" title="Refresh">↻ Refresh</button>
-          <label class="inline"><input type="checkbox" id="auto" /> Auto-refresh</label>
-        </div>
+      <div class="toolbar" id="compare-bar" hidden>
+        <span id="compare-text"></span>
+        <button id="stop-compare" type="button" class="button">Stop comparing</button>
+      </div>
 
-        <div class="source__panel" id="panel-file" hidden>
-          <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Upload report file">
-            <input type="file" id="file-input" accept=".json,.csv" hidden />
-            <span>Drop a <strong>.json</strong> or <strong>.csv</strong> report here, or <u>browse</u></span>
-          </div>
-        </div>
+      <section class="empty" id="empty">
+        <h2 id="empty-title">Looking for Angular tabs…</h2>
+        <p id="empty-text" class="muted"></p>
       </section>
 
-      <section class="cards" id="cards" aria-label="Summary" hidden>
-        <div class="card"><dt>Components</dt><dd id="c-components">0</dd></div>
-        <div class="card"><dt>Renders</dt><dd id="c-renders">0</dd></div>
-        <div class="card"><dt>Wasted</dt><dd id="c-wasted">0</dd></div>
-        <div class="card"><dt>Wasted %</dt><dd id="c-wasted-pct">0%</dd></div>
-        <div class="card"><dt>Peak rate</dt><dd id="c-peak">0</dd></div>
-        <div class="card"><dt>With source</dt><dd id="c-source-pct">0%</dd></div>
-      </section>
-
-      <section class="bars" id="bars-section" aria-label="Top components by renders" hidden>
-        <h2>Top by renders <small>(render / <span class="legend legend--wasted">wasted</span>)</small></h2>
-        <div id="bars"></div>
-      </section>
-
-      <section class="table-wrap" id="table-section" hidden>
-        <div class="controls">
-          <input type="search" id="search" placeholder="Filter by name…" aria-label="Filter by name" />
-          <label class="inline"><input type="checkbox" id="only-wasted" /> Only wasted</label>
-          <span class="controls__count" id="row-count"></span>
+      <div id="results" hidden>
+        <div class="overview">
+          <section class="summary" aria-label="Summary">
+            <p class="summary__main">
+              <strong id="wasted-percent">0%</strong> <span id="summary-text"></span>
+            </p>
+            <div class="bar bar--big" id="summary-bar"></div>
+            <p class="legend">
+              <span><b id="needed-count">0</b> needed</span>
+              <span class="legend__wasted"
+                ><b id="wasted-count">0</b> wasted (nothing changed)</span
+              >
+            </p>
+          </section>
+          <dl class="stats">
+            <div>
+              <dt>Components</dt>
+              <dd id="stat-components"></dd>
+            </div>
+            <div>
+              <dt>Renders</dt>
+              <dd id="stat-renders"></dd>
+            </div>
+            <div id="stat-fps-box" title="Frames per second. 60 looks smooth on most screens.">
+              <dt>Lowest FPS</dt>
+              <dd id="stat-fps"></dd>
+            </div>
+          </dl>
         </div>
-        <table class="report">
-          <thead>
-            <tr>
-              <th data-sort="name">Name</th>
-              <th data-sort="renders" class="num">Renders</th>
-              <th data-sort="wasted" class="num">Wasted</th>
-              <th data-sort="rps5s" class="num" title="Renders / sec last 5s">Rate</th>
-              <th data-sort="rpsPeak" class="num" title="Peak renders / sec">Peak</th>
-              <th data-sort="source">Source</th>
-            </tr>
-          </thead>
-          <tbody id="report-body"></tbody>
-        </table>
-      </section>
 
-      <p class="empty" id="empty">Pick a live tab or upload a report to begin.</p>
+        <div class="toolbar">
+          <input
+            type="search"
+            id="search"
+            placeholder="Find a component"
+            aria-label="Find a component"
+          />
+          <label class="check"><input type="checkbox" id="only-wasted" /> Only wasted</label>
+          <span class="muted toolbar__end" id="row-count" role="status"></span>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th data-sort="name"><button type="button">Component</button></th>
+                <th data-sort="renders"><button type="button">Renders</button></th>
+                <th data-sort="wasted" class="num"><button type="button">Wasted</button></th>
+                <th data-sort="perSecond" class="num" title="Average of the last 5 seconds">
+                  <button type="button">Per second</button>
+                </th>
+                <th><span class="hidden-text">Copy path</span></th>
+              </tr>
+            </thead>
+            <tbody id="report-body"></tbody>
+          </table>
+        </div>
+      </div>
     </main>
+
+    <div id="toast" class="toast" role="status"></div>
+
+    <template id="row">
+      <tr>
+        <td class="component">
+          <p class="component__name">
+            <button
+              type="button"
+              class="row-toggle"
+              data-action="why"
+              aria-expanded="false"
+              title="Why did it render?"
+            >
+              <span data-name></span>
+            </button>
+            <small class="muted" data-copies></small>
+          </p>
+          <p><button type="button" class="source-link" data-action="open" data-source></button></p>
+          <p data-hint hidden></p>
+          <ul class="why" data-why hidden></ul>
+        </td>
+        <td class="renders">
+          <div>
+            <span data-renders></span>
+            <div>
+              <div class="bar" data-bar></div>
+              <small class="muted" data-renders-before></small>
+            </div>
+          </div>
+        </td>
+        <td class="num">
+          <span data-wasted></span> <small class="muted" data-wasted-before></small>
+        </td>
+        <td class="num" data-now></td>
+        <td class="copy">
+          <button type="button" class="icon-button" data-action="copy">
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
+              <path d="M10.5 3.5v-1h-8v8h1" />
+            </svg>
+          </button>
+        </td>
+      </tr>
+    </template>
+
     <script type="module" src="reader.ts"></script>
   </body>
 </html>

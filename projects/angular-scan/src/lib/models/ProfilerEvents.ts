@@ -1,10 +1,11 @@
 /**
- * Angular profiler event IDs — stable dev-mode contract, same as Angular DevTools.
+ * Event ids of the Angular profiler, the same ones that Angular DevTools uses
  *
  * @see https://github.com/angular/angular/blob/main/packages/core/primitives/devtools/src/profiler_types.ts
  * @see https://github.com/angular/angular/blob/main/devtools/projects/ng-devtools-backend/src/lib/hooks/capture.ts
  */
 export const PROFILER_EVENTS = {
+  TemplateCreateStart: 0,
   TemplateUpdateStart: 2,
   ChangeDetectionStart: 12,
   ChangeDetectionEnd: 13,

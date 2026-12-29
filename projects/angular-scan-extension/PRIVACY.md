@@ -1,63 +1,50 @@
 # Privacy Policy — Angular Scan
 
-**Last updated:** 2026-06-06
+**Last updated:** 2026-12-29
 
-Angular Scan is a developer tool that visualizes which Angular components
-re-render on a web page during development. This policy explains exactly what
-the extension does and does not do with data.
+Angular Scan is a developer tool. It shows which Angular components re-render on a page during development.
 
-## Summary
+**It does not collect or sell any data, and it sends nothing to us or to any third party.** All the work happens in your browser.
 
-**Angular Scan does not collect, store, transmit, or sell any personal data.**
-All processing happens locally in your browser. The extension makes no requests
-to any server operated by the developer or any third party.
+## What it reads
 
-## What the extension accesses
+### The page
 
-### Page content (host access)
+The extension needs access to all sites, because an Angular dev server can run on any host and port, for example `localhost`, a LAN IP address or a staging domain.
 
-To do its job, the extension injects its visualization runtime into the page
-you are viewing and reads in-memory Angular framework metadata (component names,
-render activity). Angular development servers run on arbitrary, unpredictable
-hosts and ports (e.g. `localhost`, LAN IP addresses, custom staging domains),
-so the extension requests access to all sites. It only activates when an
-Angular application running in development mode is detected; on all other pages
-the injected code stays inert.
+On each page it only checks if there is an Angular app in development mode. When you turn on scanning, it reads the component names, when they render, and the values of their inputs and fields to see what changed. These values stay in memory and are never saved.
 
-To map a component to its source file and line, the extension may fetch the
-**source map files already served by the page's own origin**. These files are
-read as text and parsed locally to build a class-name → file/line index. This
-data is **never executed** and **never leaves your browser**.
+### Source files
 
-### Local storage
+To find the source file and line of a component, it loads the JavaScript files and **source maps** of the page, only from the page's own site. It reads them as text and **never runs them**, and they **never leave your browser**.
 
-The extension uses `chrome.storage` to remember your preferences:
+## What it saves
 
-- Per-origin scan on/off state
-- Toolbar HUD / overlay settings
+It saves these in `chrome.storage`:
 
-This data is stored locally in your browser only. It is never transmitted.
+- **Scan settings for each site**, with the address of the site: scanning on or off, flashes, badges, heatmap, flash length and console log. If Chrome sync is on, Chrome copies them to your other devices with your Google account
+- **Your code editor and the project folder path you type**, only on this computer, used only to open a source file in your editor
+- **The state of your open tabs**: the site, if it has Angular, and the last render numbers. Chrome deletes it when you close the browser
 
-## What the extension does NOT do
+## What it doesn't do
 
-- ❌ No analytics, telemetry, or usage tracking
-- ❌ No network requests to the developer or any third party
-- ❌ No collection of browsing history, page content, or personal information
-- ❌ No remote code — all executable code ships inside the extension package
-- ❌ No ads, no data sales, no data sharing
+- No analytics, telemetry or usage tracking
+- No network requests to us or to any third party
+- No collection of browsing history, page content or personal information
+- No remote code, all the code is inside the extension
+- No ads, and no selling or sharing of data
 
-## Permissions justification
+## Permissions
 
-| Permission              | Why it is needed                                                                                                            |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `storage`               | Persist per-origin scan toggle and HUD settings locally.                                                                    |
-| Host access (all sites) | Inject the visualization runtime and read same-origin source maps on any dev host. No browsing data is read or transmitted. |
+| Permission              | Why it is needed                                                            |
+| ----------------------- | --------------------------------------------------------------------------- |
+| `storage`               | Save your settings                                                          |
+| `sidePanel`             | Show the results in Chrome's side panel, so they stay open next to your app |
+| Host access (all sites) | Scan the page and read its source maps on any dev host                      |
 
-## Data retention & deletion
+## Delete your data
 
-The only stored data is your local preferences. Remove it at any time by
-clearing the extension's storage or uninstalling the extension. Nothing is
-retained anywhere else, because nothing is ever sent anywhere else.
+Clear the storage of the extension or uninstall it. We have no copy, because nothing is sent to us.
 
 ## Contact
 
@@ -65,5 +52,4 @@ Questions about this policy: me@hussein.ee
 
 ## Changes
 
-Any future change to this policy will be published at this same URL with an
-updated date above.
+If this policy changes, the new version will be at this same URL with a new date at the top.

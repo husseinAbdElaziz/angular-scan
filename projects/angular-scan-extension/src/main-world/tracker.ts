@@ -1,6 +1,9 @@
-import type { SourceLocation } from '@shared/messages';
+import type { Why } from '../../../angular-scan/src/lib/utils/why-tracker/why-tracker';
+import type { SourceLocation, WhyCount } from '@shared/messages';
 
 const TIMESTAMP_CAP = 200;
+/** Enough to understand a component, and the report stays small */
+const MAX_REASONS = 20;
 
 export interface ComponentEntry {
   id: string;
@@ -8,7 +11,9 @@ export interface ComponentEntry {
   host: Element;
   renders: number;
   wasted: number;
-  lastFlashKind: 'render' | 'wasted' | null;
+  /** Inputs that got a new copy of the same data, like `ItemList.items` */
+  newCopies: Set<string>;
+  why: Map<string, WhyCount>;
   timestamps: number[];
   sourceLocation: SourceLocation | null;
 }
@@ -19,7 +24,12 @@ export class Tracker {
   private readonly byId = new Map<string, ComponentEntry>();
   private nextId = 1;
 
-  ensure(instance: object, host: Element, name: string, sourceLocation: SourceLocation | null): ComponentEntry {
+  ensure(
+    instance: object,
+    host: Element,
+    name: string,
+    sourceLocation: SourceLocation | null,
+  ): ComponentEntry {
     let entry = this.byInstance.get(instance);
     if (entry) return entry;
     const id = `c${this.nextId++}`;
@@ -29,7 +39,8 @@ export class Tracker {
       host,
       renders: 0,
       wasted: 0,
-      lastFlashKind: null,
+      newCopies: new Set(),
+      why: new Map(),
       timestamps: [],
       sourceLocation,
     };
@@ -44,6 +55,13 @@ export class Tracker {
     if (entry.timestamps.length > TIMESTAMP_CAP) {
       entry.timestamps.splice(0, entry.timestamps.length - TIMESTAMP_CAP);
     }
+  }
+
+  recordWhy(entry: ComponentEntry, { kind, name }: Why): void {
+    const key = `${kind} ${name ?? ''}`;
+    const reason = entry.why.get(key);
+    if (reason) reason.count++;
+    else if (entry.why.size < MAX_REASONS) entry.why.set(key, { kind, name, count: 1 });
   }
 
   byIdLookup(id: string): ComponentEntry | undefined {
@@ -68,7 +86,8 @@ export class Tracker {
     for (const entry of this.entries) {
       entry.renders = 0;
       entry.wasted = 0;
-      entry.lastFlashKind = null;
+      entry.newCopies.clear();
+      entry.why.clear();
       entry.timestamps = [];
     }
   }

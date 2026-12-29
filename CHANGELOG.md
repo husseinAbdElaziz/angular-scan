@@ -1,5 +1,54 @@
 # Changelog
 
+## [1.4.0] - 2026-12-29
+
+### Added
+
+- Add a warning when a component sends a new copy of the same data, for example `[items]="getItems()"`. The toolbar shows `New copy, same data: ItemList.items` under the component that makes the copy, and `ComponentStats` has it in `newCopies`
+
+### Changed
+
+- **The wasted numbers will be different from 1.3.1**, because the old count missed many wasted renders, and a new copy of the same data is now wasted too
+- Improve the toolbar, it starts small with only the wasted percent, open it to see the components, most wasted first, with copies of the same component in one row
+- Show the wasted renders in the badges too (`14 | 3 wasted`), and draw them on the overlay, so nothing is added inside your components
+- Show one light flash per component, so the page stays readable when many renders happen together
+
+### Fixed
+
+- Fix wasted renders that were counted as needed, the badge was inside the component, so the scanner saw it as a change in the page
+- Fix needed renders that were counted as wasted, for example when a component only sends a new input to its child, or a new `[value]` to an `<input>`
+
+### Chrome extension 0.2.0
+
+#### Added
+
+- Add a side panel, it shows the same view as the popup but stays open while you use your app, needs the new `sidePanel` permission
+- Add "Why did it render?", click a component name to see which input, field or signal changed, or why the render was wasted
+- Add Record, it counts only the renders between Record and Stop, for example for one click
+- Add Compare to the report page, pick a saved report to see the old numbers next to the new ones
+- Open the source file in VS Code, Cursor or WebStorm when you click its path, it asks for your project folder the first time
+- Add a heatmap, components with more wasted renders get a darker red, turn it on in the options
+- Show the FPS now and the lowest one
+- Add the `New copy, same data` warning to the popup, the report page and the saved files, old files still open
+- Update the report page live while you use your app, before you had to click refresh
+- Scroll to the component when you click "Show on page", and show all its copies
+
+#### Changed
+
+- **Breaking:** requires Chrome 123+
+- **The wasted numbers will be different from 0.1.1**, because they use the same new check as the library
+- Improve the popup, it shows the wasted percent first, then the components, most wasted first, with copies of the same component in one row
+- Improve the report page, copies of the same component are in one row, and Save JSON and Save CSV moved here from the popup
+- Use the same flashes and badges as the library
+
+#### Fixed
+
+- Fix needed renders that were counted as wasted, same fix as the library
+- Fix production builds that showed "No Angular"
+- Fix apps that were not detected after a route change or the Back button
+- Fix pages with iframes, an ad iframe could hide the app, and components from different frames could mix
+- Fix the change detection time, it showed the time of our own work and not of Angular
+
 ## [1.3.1] - 2026-12-29
 
 ### Fixed

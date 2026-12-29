@@ -1,11 +1,14 @@
+import type { Badge } from '../models/Badge';
 import type { BrowserWindow } from '../models/BrowserWindow';
 import type { CanvasOverlay } from '../models/CanvasOverlay';
 import type { FlashRect } from '../models/FlashRect';
 import type { OverlayState } from '../models/OverlayState';
 import type { RenderKind } from '../models/RenderKind';
+import { drawBadges } from './badge';
 
-const RENDER_COLOR = '255, 200, 0'; // yellow — normal re-render
-const UNNECESSARY_COLOR = '255, 60, 60'; // red — unnecessary render
+// Same colors as the toolbar: yellow = needed, red = wasted
+const RENDER_COLOR = '242, 166, 0';
+const UNNECESSARY_COLOR = '220, 60, 61';
 
 function createCanvas(doc: Document): HTMLCanvasElement {
   const canvas = doc.createElement('canvas');
@@ -15,8 +18,6 @@ function createCanvas(doc: Document): HTMLCanvasElement {
     'position:fixed',
     'top:0',
     'left:0',
-    'width:100%',
-    'height:100%',
     'pointer-events:none',
     'z-index:2147483646',
   ].join(';');
@@ -24,42 +25,41 @@ function createCanvas(doc: Document): HTMLCanvasElement {
 }
 
 function resizeCanvas(canvas: HTMLCanvasElement, win: BrowserWindow): void {
-  canvas.width = win.innerWidth;
-  canvas.height = win.innerHeight;
-}
-
-function toFlashRect(
-  element: Element,
-  kind: RenderKind,
-  durationMs: number,
-  win: BrowserWindow,
-): FlashRect | null {
-  const { left, top, width, height } = element.getBoundingClientRect();
-  if (width === 0 || height === 0) return null;
-
-  return { x: left, y: top, width, height, kind, startTime: win.performance.now(), durationMs };
+  // More pixels on sharp screens, or the badge text looks blurry
+  const scale = win.devicePixelRatio || 1;
+  canvas.width = win.innerWidth * scale;
+  canvas.height = win.innerHeight * scale;
+  canvas.style.width = `${win.innerWidth}px`;
+  canvas.style.height = `${win.innerHeight}px`;
 }
 
 function drawRect(ctx: CanvasRenderingContext2D, r: FlashRect, now: number): void {
+  const { left, top, width, height } = r.element.getBoundingClientRect();
+  if (width === 0 || height === 0) return;
+
   const elapsed = now - r.startTime;
   const alpha = Math.max(0, 1 - elapsed / r.durationMs);
   const color = r.kind === 'render' ? RENDER_COLOR : UNNECESSARY_COLOR;
 
-  ctx.fillStyle = `rgba(${color}, ${alpha * 0.1})`;
-  ctx.fillRect(r.x, r.y, r.width, r.height);
-
-  ctx.strokeStyle = `rgba(${color}, ${alpha * 0.9})`;
+  ctx.beginPath();
+  ctx.roundRect(left + 1, top + 1, Math.max(0, width - 2), Math.max(0, height - 2), 4);
+  // The border shows the component. Keep the fill light, so the page stays readable
+  ctx.fillStyle = `rgba(${color}, ${alpha * 0.08})`;
+  ctx.fill();
+  ctx.strokeStyle = `rgba(${color}, ${alpha})`;
   ctx.lineWidth = 2;
-  ctx.strokeRect(r.x + 1, r.y + 1, r.width - 2, r.height - 2);
+  ctx.stroke();
 }
 
 function renderFrame(
   ctx: CanvasRenderingContext2D,
-  canvas: HTMLCanvasElement,
+  win: BrowserWindow,
   rects: readonly FlashRect[],
   now: number,
 ): FlashRect[] {
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const scale = win.devicePixelRatio || 1;
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  ctx.clearRect(0, 0, win.innerWidth, win.innerHeight);
   const active = rects.filter((r) => now - r.startTime < r.durationMs);
   for (const r of active) {
     drawRect(ctx, r, now);
@@ -68,10 +68,14 @@ function renderFrame(
 }
 
 /**
- * Creates a canvas overlay, attaches it to the document, and starts the render loop.
- * Returns a minimal interface: flash to queue an animation, detach to clean up.
+ * Adds the canvas to the page and starts drawing. Call `detach` to remove it
+ * `badges` is read on every frame, so they follow the page when it scrolls
  */
-export function createCanvasOverlay(doc: Document, win: BrowserWindow): CanvasOverlay {
+export function createCanvasOverlay(
+  doc: Document,
+  win: BrowserWindow,
+  badges: () => Iterable<Badge> = () => [],
+): CanvasOverlay {
   let state: OverlayState = { rects: [], rafId: 0 };
 
   const canvas = createCanvas(doc);
@@ -81,9 +85,10 @@ export function createCanvasOverlay(doc: Document, win: BrowserWindow): CanvasOv
   const onResize = (): void => resizeCanvas(canvas, win);
   const loop = (now: number): void => {
     state = {
-      rects: renderFrame(ctx, canvas, state.rects, now),
+      rects: renderFrame(ctx, win, state.rects, now),
       rafId: win.requestAnimationFrame(loop),
     };
+    drawBadges(ctx, badges(), win);
   };
 
   resizeCanvas(canvas, win);
@@ -92,10 +97,10 @@ export function createCanvasOverlay(doc: Document, win: BrowserWindow): CanvasOv
 
   return {
     flash(element, kind, durationMs) {
-      const rect = toFlashRect(element, kind, durationMs, win);
-      if (rect) {
-        state = { ...state, rects: [...state.rects, rect] };
-      }
+      // One flash per element. More would pile up and hide the page
+      const others = state.rects.filter((r) => r.element !== element);
+      const rect = { element, kind, durationMs, startTime: win.performance.now() };
+      state = { ...state, rects: [...others, rect] };
     },
 
     detach() {

@@ -7,19 +7,17 @@ export type ToolbarConfigToggleKey = 'enabled' | 'showOverlay' | 'showBadges';
   selector: 'angular-scan-toolbar-setting',
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: './toolbar-setting-toggle.component.scss',
-  host: {
-    class: 'toolbar__setting',
-    '(click)': 'onToggle($event)',
-  },
   template: `
-    <span class="toolbar__setting-label">{{ label() }}</span>
-    <button
-      class="toolbar__toggle"
-      type="button"
-      role="switch"
-      [attr.aria-checked]="isOn()"
-      [class.toolbar__toggle--on]="isOn()"
-    >{{ isOn() ? 'ON' : 'OFF' }}</button>
+    <label class="toggle">
+      <span>{{ label() }}</span>
+      <input
+        class="toggle__switch"
+        type="checkbox"
+        role="switch"
+        [checked]="isOn()"
+        (change)="onToggle()"
+      />
+    </label>
   `,
 })
 export class ToolbarSettingToggleComponent {
@@ -30,8 +28,7 @@ export class ToolbarSettingToggleComponent {
 
   protected readonly isOn = computed(() => this.config[this.configKey()]());
 
-  protected onToggle(event: Event): void {
-    event.preventDefault();
+  protected onToggle(): void {
     this.config[this.configKey()].update((value) => !value);
   }
 }

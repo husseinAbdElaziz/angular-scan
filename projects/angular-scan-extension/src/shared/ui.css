@@ -1,0 +1,305 @@
+/* Colors and small pieces used by the popup and the report page */
+:root {
+  color-scheme: light dark;
+  --surface: light-dark(#ffffff, #191919);
+  --surface-2: light-dark(#f5f5f6, #242425);
+  --line: light-dark(#e4e4e7, #343437);
+  --control-line: light-dark(#85858c, #7d7d85);
+  --text: light-dark(#191919, #efefef);
+  --text-2: light-dark(#5f5f66, #a6a6ad);
+  /* Same meaning as the flashes on the page: yellow = needed, red = wasted */
+  --needed: light-dark(#f2a600, #d28e05);
+  --wasted: #dc3c3d;
+  --on: light-dark(#0a8a1d, #0aac23);
+  --focus: light-dark(#257de0, #6aabf1);
+  --radius: 10px;
+
+  color: var(--text);
+  background: var(--surface);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* Our own `display` rules must not win over the hidden attribute */
+[hidden] {
+  display: none !important;
+}
+
+body,
+h1,
+h2,
+p,
+dl,
+dd {
+  margin: 0;
+}
+
+/* Set the font on body, not on :root. Chrome shrinks the body text of extension pages to 75% */
+body {
+  font:
+    13px/1.45 system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.muted {
+  color: var(--text-2);
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  font-weight: 500;
+  cursor: pointer;
+}
+.button:hover {
+  background: var(--surface-2);
+}
+.button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.button--main {
+  border-color: transparent;
+  background: var(--text);
+  color: var(--surface);
+}
+.button--main:hover {
+  background: var(--text);
+  opacity: 0.88;
+}
+
+.icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.icon-button:hover {
+  background: var(--line);
+  color: var(--text);
+}
+.icon-button svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The name of a component. A click shows why it rendered */
+.row-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: 600;
+  cursor: pointer;
+}
+.row-toggle::before {
+  content: '';
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border: solid var(--text-2);
+  border-width: 0 1.5px 1.5px 0;
+  rotate: -45deg;
+}
+.row-toggle[aria-expanded='true']::before {
+  rotate: 45deg;
+}
+.row-toggle span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.source-link {
+  max-width: 100%;
+  min-height: 24px;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.source-link:hover:enabled {
+  color: var(--text);
+  text-decoration: underline;
+}
+.source-link:disabled {
+  cursor: default;
+}
+
+.why {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 0 0 4px 12px;
+  list-style: none;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.why li {
+  padding: 2px 0;
+}
+
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.switch input {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 20px;
+  margin: 0;
+  border-radius: 10px;
+  background: var(--control-line);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.switch input::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: translate 0.15s;
+}
+.switch input:checked {
+  background: var(--on);
+}
+.switch input:checked::before {
+  translate: 14px 0;
+}
+
+/* Yellow part = needed renders, red part = wasted renders */
+.bar {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+}
+.bar:empty {
+  display: none;
+}
+.bar span {
+  min-width: 3px;
+  border-radius: 2px;
+}
+.bar span:last-child {
+  border-radius: 2px 4px 4px 2px;
+}
+.bar__needed {
+  background: var(--needed);
+}
+.bar__wasted {
+  background: var(--wasted);
+}
+
+/* Big number, bar and legend at the top of both pages */
+.summary {
+  display: grid;
+  gap: 8px;
+}
+.summary__main {
+  font-size: 14px;
+}
+.summary__main strong {
+  margin-right: 2px;
+  font-size: 28px;
+  line-height: 1.1;
+}
+.bar--big {
+  height: 12px;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.legend span::before {
+  content: '';
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--needed);
+}
+.legend .legend__wasted::before {
+  background: var(--wasted);
+}
+
+.toast {
+  position: fixed;
+  inset: auto 12px 12px;
+  width: fit-content;
+  max-width: calc(100% - 24px);
+  margin: 0 auto;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--text);
+  color: var(--surface);
+  overflow-wrap: anywhere;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+.toast.show {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}

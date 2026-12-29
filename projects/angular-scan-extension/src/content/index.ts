@@ -23,7 +23,7 @@ function routeToBackground(msg: PageOutbound): void {
       void send({ type: 'tick', summary: msg.payload });
       return;
     case 'report':
-      void send({ type: 'reportResult', id: msg.id, report: msg.payload });
+      void send({ type: 'reportResult', id: msg.id, report: msg.payload, fps: msg.fps });
       return;
     default:
       return;
@@ -58,14 +58,13 @@ async function requestInitialState(): Promise<void> {
       );
     }
   } catch {
-    // background may be cold-starting
+    // The background may still be starting
   }
 }
 
 function send(message: BgInbound): Promise<unknown> {
-  // After the extension is reloaded/updated, this content script is orphaned and
-  // chrome.runtime.sendMessage throws "Extension context invalidated" synchronously
-  // (before returning a promise), so .catch alone wouldn't trap it.
+  // After an extension update this old script still runs, and sendMessage throws
+  // right away, before it returns a promise, so .catch() alone is not enough
   try {
     return chrome.runtime.sendMessage(message).catch(() => undefined);
   } catch {

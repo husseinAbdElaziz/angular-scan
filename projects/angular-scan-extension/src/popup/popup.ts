@@ -1,6 +1,35 @@
-import { copyText } from '@shared/clipboard';
-import type { BgInbound, BgTabStateResponse, ComponentReport } from '@shared/messages';
+import {
+  editorUrl,
+  getEditorSettings,
+  isFullPath,
+  openEditor,
+  saveEditorSettings,
+  type Editor,
+} from '@shared/editor';
+import type {
+  BgInbound,
+  BgTabStateResponse,
+  ComponentReport,
+  Fps,
+  Recording,
+  ReportResponse,
+} from '@shared/messages';
 import type { ScanOptions } from '@shared/settings';
+import {
+  copyLabel,
+  copySource,
+  drawBar,
+  drawHint,
+  drawSource,
+  drawSummary,
+  drawWhy,
+  fpsText,
+  groupComponents,
+  showToast,
+  syncRows,
+  toggleWhy,
+  type ComponentGroup,
+} from '@shared/view';
 
 interface PopupQuery {
   type: 'popupQuery';
@@ -8,338 +37,274 @@ interface PopupQuery {
   payload?: BgInbound;
 }
 
-interface ReportResponse {
-  ok: boolean;
-  report?: ComponentReport[];
-}
-
-type SortKey = 'name' | 'renders' | 'wasted' | 'rps5s' | 'rpsPeak' | 'source';
-
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-const detection = $<HTMLElement>('detection');
-const detectionText = detection.querySelector<HTMLElement>('.status__text');
+const siteEl = $('site');
+const enabledLabel = $('enabled-label');
+const enabledText = $('enabled-text');
 const enabledInput = $<HTMLInputElement>('enabled');
+const messageEl = $('message');
+const messageTitle = $('message-title');
+const messageText = $('message-text');
+const startBtn = $<HTMLButtonElement>('start');
+const resultsEl = $('results');
+const recordingEl = $('recording');
+const recordingText = $('recording-text');
+const recordingAction = $<HTMLButtonElement>('recording-action');
+const recordBtn = $<HTMLButtonElement>('record');
+const listEl = $<HTMLUListElement>('components');
+const rowTemplate = $<HTMLTemplateElement>('row');
 const optOverlay = $<HTMLInputElement>('opt-overlay');
 const optBadges = $<HTMLInputElement>('opt-badges');
+const optHeatmap = $<HTMLInputElement>('opt-heatmap');
+const optEditor = $<HTMLSelectElement>('opt-editor');
+const optFolder = $<HTMLInputElement>('opt-folder');
 const optLog = $<HTMLInputElement>('opt-log');
 const optFlash = $<HTMLInputElement>('opt-flash');
 const optFlashOut = $<HTMLOutputElement>('opt-flash-out');
-const statChecks = $('stat-checks');
-const statWasted = $('stat-wasted');
-const statDuration = $('stat-duration');
-const resetBtn = $<HTMLButtonElement>('reset');
-const reportBody = $<HTMLTableSectionElement>('report-body');
-const reportRefresh = $<HTMLButtonElement>('report-refresh');
-const reportOpen = $<HTMLButtonElement>('report-open');
-const reportExportJson = $<HTMLButtonElement>('report-export-json');
-const reportExportCsv = $<HTMLButtonElement>('report-export-csv');
-const reportSection = $<HTMLElement>('report-section');
+
+// The side panel shows this same page, but it stays open
+const isPanel = !chrome.extension.getViews({ type: 'popup' }).includes(window);
 
 let tabId: number | null = null;
-let pollTimer: number | null = null;
-let reportTimer: number | null = null;
-let sortKey: SortKey = 'renders';
-let sortDesc = true;
-let latestReport: ComponentReport[] = [];
-let toastEl: HTMLElement | null = null;
-let toastTimer: number | null = null;
+let windowId: number = chrome.windows.WINDOW_ID_CURRENT;
+let host = '';
+let recording: Recording | undefined;
+let groups: ComponentGroup[] = [];
 
 void boot();
 
 async function boot(): Promise<void> {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab?.id) {
-    setUnsupported('No active tab');
-    return;
-  }
-  tabId = tab.id;
-  await refresh();
-  await refreshReport();
+  $('version').textContent = chrome.runtime.getManifest().version;
+  document.body.classList.toggle('panel', isPanel);
+  $('open-panel').hidden = isPanel;
   wireInputs();
-  wireReport();
-  pollTimer = window.setInterval(refresh, 750);
-  reportTimer = window.setInterval(refreshReport, 1500);
-  window.addEventListener('unload', () => {
-    if (pollTimer != null) clearInterval(pollTimer);
-    if (reportTimer != null) clearInterval(reportTimer);
-  });
+  await refresh();
+  setInterval(refresh, 750);
+  setInterval(refreshReport, 1500);
+}
+
+/** In the side panel the user can switch to another tab at any time */
+async function followActiveTab(): Promise<void> {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (tab?.windowId) windowId = tab.windowId;
+  // Chrome doesn't let extensions run on its own pages, and gives no url for them
+  const canRun = !!tab?.id && /^(https?|file):/.test(tab.url ?? '');
+  host = canRun ? new URL(tab.url!).host : '';
+  const nextId = canRun ? tab.id! : null;
+  if (nextId === tabId) return;
+  tabId = nextId;
+  const settings = await getEditorSettings(host);
+  optEditor.value = settings.editor;
+  optFolder.value = settings.folder;
+  renderReport([]);
+  void refreshReport();
 }
 
 async function refresh(): Promise<void> {
-  if (tabId == null) return;
-  const state = await query({ type: 'popupQuery', tabId });
-  if (!state) {
-    setUnsupported('Not connected');
+  await followActiveTab();
+  if (tabId == null) {
+    siteEl.textContent = '';
+    enabledLabel.hidden = true;
+    showMessage('Can’t scan this page', 'Go to the tab of your Angular app.');
     return;
   }
-  applyState(state);
+  const asked = tabId;
+  const state = await query({ type: 'popupQuery', tabId });
+  if (state && asked === tabId) applyState(state);
 }
 
 async function refreshReport(): Promise<void> {
   if (tabId == null) return;
+  const asked = tabId;
   const response = await chrome.runtime
-    .sendMessage<PopupQuery, ReportResponse>({ type: 'popupQuery', tabId, payload: { type: 'getReport' } })
+    .sendMessage<
+      PopupQuery,
+      ReportResponse
+    >({ type: 'popupQuery', tabId, payload: { type: 'getReport' } })
     .catch(() => null);
-  if (!response?.ok) return;
-  latestReport = response.report ?? [];
-  renderReport();
-}
-
-// Header Checks/Wasted are cumulative session totals. The tick summary only
-// carries per-tick counts, so sum the report (the tracker is the cumulative
-// source of truth) to keep the header consistent with the components table.
-function updateTotals(): void {
-  let checks = 0;
-  let wasted = 0;
-  for (const r of latestReport) {
-    checks += r.renders;
-    wasted += r.wasted;
-  }
-  statChecks.textContent = String(checks);
-  statWasted.textContent = String(wasted);
-}
-
-function renderReport(): void {
-  updateTotals();
-  const rows = sortReport(latestReport, sortKey, sortDesc);
-  reportSection.querySelectorAll<HTMLElement>('thead th').forEach((th) => {
-    const active = th.dataset.sort === sortKey;
-    th.classList.toggle('sorted', active);
-    th.classList.toggle('asc', active && !sortDesc);
-  });
-  if (rows.length === 0) {
-    reportBody.innerHTML = '<tr><td colspan="6" class="report__empty">No components tracked yet.</td></tr>';
-    return;
-  }
-  reportBody.innerHTML = '';
-  const frag = document.createDocumentFragment();
-  for (const row of rows) {
-    const tr = document.createElement('tr');
-    tr.dataset.componentId = row.id;
-    if (row.wasted > 0 && row.wasted > row.renders - row.wasted) tr.classList.add('wasted-heavy');
-    appendNameCell(tr, row);
-    appendCell(tr, String(row.renders), 'num');
-    appendCell(tr, String(row.wasted), 'num wasted');
-    appendCell(tr, row.rps5s.toFixed(2), 'num');
-    appendCell(tr, row.rpsPeak.toFixed(2), 'num');
-    appendCell(tr, formatSource(row), 'source', formatSourceTitle(row));
-    frag.appendChild(tr);
-  }
-  reportBody.appendChild(frag);
-}
-
-function appendCell(tr: HTMLTableRowElement, text: string, className = '', title?: string): void {
-  const td = document.createElement('td');
-  if (className) td.className = className;
-  td.textContent = text;
-  if (title) td.title = title;
-  tr.appendChild(td);
-}
-
-function appendNameCell(tr: HTMLTableRowElement, row: ComponentReport): void {
-  const td = document.createElement('td');
-  td.className = 'name';
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.className = 'name-link';
-  btn.textContent = row.name;
-  const hasSource = !!row.sourceLocation?.file;
-  td.classList.toggle('no-source', !hasSource);
-  btn.title = hasSource
-    ? `Copy ${formatSourceTitle(row)}`
-    : `Copy "${row.name}" — no source in this build (library component or build without Angular debug info)`;
-  td.appendChild(btn);
-  tr.appendChild(td);
-}
-
-function formatSource(row: ComponentReport): string {
-  const loc = row.sourceLocation;
-  if (!loc?.file) return '—';
-  const file = loc.file.split('/').pop() ?? loc.file;
-  return loc.line != null ? `${file}:${loc.line}` : file;
-}
-
-function formatSourceTitle(row: ComponentReport): string {
-  const loc = row.sourceLocation;
-  if (!loc?.file) return 'Source unavailable';
-  return loc.line != null ? `${loc.file}:${loc.line}` : loc.file;
-}
-
-async function openSource(row: ComponentReport): Promise<void> {
-  const loc = row.sourceLocation;
-  const text = loc?.file ? (loc.line != null ? `${loc.file}:${loc.line}` : loc.file) : row.name;
-  const ok = await copyText(text);
-  if (!ok) {
-    showToast('Copy failed');
-  } else if (loc?.file) {
-    showToast(`Copied ${text}`);
-  } else {
-    showToast(`Copied "${row.name}" — no source in this build`);
-  }
-}
-
-function showToast(message: string): void {
-  if (!toastEl) {
-    toastEl = document.createElement('div');
-    toastEl.className = 'toast';
-    document.body.appendChild(toastEl);
-  }
-  toastEl.textContent = message;
-  toastEl.classList.add('show');
-  if (toastTimer != null) clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => toastEl?.classList.remove('show'), 1800);
-}
-
-function sortReport(rows: ComponentReport[], key: SortKey, desc: boolean): ComponentReport[] {
-  const dir = desc ? -1 : 1;
-  return [...rows].sort((a, b) => {
-    if (key === 'source') {
-      const av = a.sourceLocation?.file ?? '';
-      const bv = b.sourceLocation?.file ?? '';
-      return av.localeCompare(bv) * dir;
-    }
-    if (key === 'name') return a.name.localeCompare(b.name) * dir;
-    return ((a[key] as number) - (b[key] as number)) * dir;
-  });
+  if (!response?.ok || asked !== tabId) return;
+  renderReport(response.report, response.fps);
 }
 
 function applyState(state: BgTabStateResponse): void {
-  detection.classList.remove('status--yes', 'status--prod', 'status--no', 'status--unknown');
-  let cls: string;
-  let text: string;
-  switch (state.detected.mode) {
-    case 'yes':
-      cls = 'status--yes';
-      text = `Angular${state.detected.angularVersion ? ` ${state.detected.angularVersion}` : ''} (dev)`;
-      break;
-    case 'prod':
-      cls = 'status--prod';
-      text = 'Production build — scan unavailable';
-      break;
-    case 'no':
-      cls = 'status--no';
-      text = 'No Angular detected';
-      break;
-    default:
-      cls = 'status--unknown';
-      text = 'Detecting…';
+  const { mode, angularVersion } = state.detected;
+  const { options } = state;
+  const canScan = mode === 'yes';
+  const version = angularVersion ? `Angular ${angularVersion}` : 'Angular';
+
+  siteEl.textContent = canScan ? `${host} · ${version}` : host;
+  enabledLabel.hidden = !canScan;
+  enabledInput.checked = options.enabled;
+  enabledText.textContent = options.enabled ? 'On' : 'Off';
+
+  if (canScan && options.enabled) {
+    messageEl.hidden = true;
+    resultsEl.hidden = false;
+  } else if (canScan) {
+    showMessage(
+      'Scanning is off',
+      'Start it, then use your app. You will see which components render, and which renders were wasted.',
+      true,
+    );
+  } else if (mode === 'prod') {
+    showMessage(
+      'This is a production build',
+      `${version} is here, but scanning only works in dev mode. Run your app with “ng serve”.`,
+    );
+  } else if (mode === 'no') {
+    showMessage(
+      'No Angular on this page',
+      'Open an Angular app that runs in dev mode, for example with “ng serve”.',
+    );
+  } else {
+    showMessage('Looking for Angular…', '');
   }
-  detection.classList.add(cls);
-  if (detectionText) detectionText.textContent = text;
 
-  const o = state.options;
-  enabledInput.checked = o.enabled;
-  enabledInput.disabled = state.detected.mode !== 'yes';
-  optOverlay.checked = o.showOverlay;
-  optBadges.checked = o.showBadges;
-  optLog.checked = o.log;
-  optFlash.value = String(o.flashDurationMs);
-  optFlashOut.value = String(o.flashDurationMs);
-  document.body.dataset.disabled = String(!o.enabled || state.detected.mode !== 'yes');
+  recording = state.recording;
+  recordingEl.hidden = !recording;
+  recordBtn.hidden = !!recording;
+  recordingEl.classList.toggle('recording--on', recording === 'on');
+  setText(
+    recordingText,
+    recording === 'on'
+      ? 'Recording. Use your app, then press Stop.'
+      : 'These are the renders of your recording.',
+  );
+  setText(recordingAction, recording === 'on' ? 'Stop' : 'Back to live');
 
-  const s = state.lastSummary;
-  statDuration.textContent = s ? s.durationMs.toFixed(1) : '0';
-  updateTotals();
+  optOverlay.checked = options.showOverlay;
+  optBadges.checked = options.showBadges;
+  optHeatmap.checked = options.showHeatmap;
+  optLog.checked = options.log;
+  // Don't move the slider while the user drags it
+  if (!optFlash.matches(':active')) {
+    optFlash.value = String(options.flashDurationMs);
+    optFlashOut.value = `${options.flashDurationMs} ms`;
+  }
+  const tick = state.lastSummary;
+  $('tick-time').textContent = tick ? `${tick.durationMs.toFixed(1)} ms` : '–';
+}
+
+/** A status is read out loud on each change, so don't set the same text again */
+function setText(element: HTMLElement, text: string): void {
+  if (element.textContent !== text) element.textContent = text;
+}
+
+function showMessage(title: string, text: string, canStart = false): void {
+  resultsEl.hidden = true;
+  messageEl.hidden = false;
+  messageTitle.textContent = title;
+  messageText.textContent = text;
+  startBtn.hidden = !canStart;
+}
+
+function renderReport(report: ComponentReport[], fps?: Fps): void {
+  $('fps').textContent = fpsText(fps);
+  groups = groupComponents(report).sort((a, b) => b.wasted - a.wasted || b.renders - a.renders);
+  const max = Math.max(1, ...groups.map((g) => g.renders));
+
+  drawSummary(groups);
+  syncRows(
+    listEl,
+    groups,
+    () => rowTemplate.content.firstElementChild!.cloneNode(true) as HTMLElement,
+    (row, group) => updateRow(row, group, max),
+  );
+}
+
+function updateRow(row: HTMLElement, group: ComponentGroup, max: number): void {
+  const part = (name: string) => row.querySelector<HTMLElement>(`[data-${name}]`)!;
+  part('name').textContent = group.name;
+  part('name').title = group.name;
+  part('copies').textContent = group.ids.length > 1 ? `×${group.ids.length}` : '';
+  drawSource(part('source'), group);
+  drawHint(part('hint'), group);
+  drawWhy(part('why'), group);
+  part('numbers').textContent =
+    group.renders > 0 ? `${group.wasted} wasted of ${group.renders}` : 'No renders yet';
+  drawBar(part('bar'), group.renders, group.wasted, max);
+  setLabel(row.querySelector('[data-action="show"]')!, `Show ${group.name} on the page`);
+  setLabel(row.querySelector('[data-action="copy"]')!, copyLabel(group));
+}
+
+function setLabel(button: HTMLElement, label: string): void {
+  button.title = label;
+  button.setAttribute('aria-label', label);
 }
 
 function wireInputs(): void {
-  enabledInput.addEventListener('change', () => {
-    void send({ type: 'setEnabled', enabled: enabledInput.checked });
-  });
+  enabledInput.addEventListener('change', () => setEnabled(enabledInput.checked));
+  startBtn.addEventListener('click', () => setEnabled(true));
   optOverlay.addEventListener('change', () => sendPatch({ showOverlay: optOverlay.checked }));
   optBadges.addEventListener('change', () => sendPatch({ showBadges: optBadges.checked }));
+  optHeatmap.addEventListener('change', () => sendPatch({ showHeatmap: optHeatmap.checked }));
+  optEditor.addEventListener('change', saveEditor);
+  optFolder.addEventListener('change', saveEditor);
   optLog.addEventListener('change', () => sendPatch({ log: optLog.checked }));
   optFlash.addEventListener('input', () => {
-    optFlashOut.value = optFlash.value;
+    optFlashOut.value = `${optFlash.value} ms`;
   });
   optFlash.addEventListener('change', () => sendPatch({ flashDurationMs: Number(optFlash.value) }));
-  resetBtn.addEventListener('click', () => {
-    void send({ type: 'reset' });
-    latestReport = [];
-    renderReport();
+  recordBtn.addEventListener('click', () => void record('start'));
+  recordingAction.addEventListener(
+    'click',
+    () => void record(recording === 'on' ? 'stop' : 'close'),
+  );
+  $('open-panel').addEventListener('click', () => {
+    // Chrome only allows this directly in the click
+    void chrome.sidePanel.open({ windowId }).then(() => window.close());
+  });
+  $('reset').addEventListener('click', () => void send({ type: 'reset' }).then(refreshReport));
+  $('report-open').addEventListener('click', () => {
+    void chrome.tabs.create({ url: chrome.runtime.getURL(`src/reader/reader.html?tab=${tabId}`) });
+  });
+  listEl.addEventListener('click', (e) => {
+    const button = (e.target as HTMLElement).closest<HTMLElement>('[data-action]');
+    const key = button?.closest<HTMLElement>('[data-key]')?.dataset.key;
+    const group = groups.find((g) => g.key === key);
+    if (!button || !group) return;
+    if (button.dataset.action === 'why') toggleWhy(button);
+    else if (button.dataset.action === 'copy') void copySource(group);
+    else if (button.dataset.action === 'open') openSource(group);
+    else void send({ type: 'highlight', componentIds: group.ids });
   });
 }
 
-function wireReport(): void {
-  reportSection.querySelectorAll<HTMLElement>('thead th').forEach((th) => {
-    th.addEventListener('click', () => {
-      const key = th.dataset.sort as SortKey | undefined;
-      if (!key) return;
-      if (sortKey === key) sortDesc = !sortDesc;
-      else {
-        sortKey = key;
-        sortDesc = key !== 'name' && key !== 'source';
-      }
-      renderReport();
-    });
-  });
-  reportBody.addEventListener('click', (e) => {
-    const tr = (e.target as HTMLElement).closest<HTMLTableRowElement>('tr[data-component-id]');
-    if (!tr) return;
-    const componentId = tr.dataset.componentId;
-    if (!componentId) return;
-    if ((e.target as HTMLElement).closest('.name-link')) {
-      const row = latestReport.find((r) => r.id === componentId);
-      if (row) void openSource(row);
-      return;
-    }
-    void send({ type: 'highlight', componentId });
-  });
-  reportRefresh.addEventListener('click', () => void refreshReport());
-  reportOpen.addEventListener('click', () => {
-    void chrome.tabs.create({ url: chrome.runtime.getURL('src/reader/reader.html') });
-  });
-  reportExportJson.addEventListener('click', exportJson);
-  reportExportCsv.addEventListener('click', exportCsv);
+async function setEnabled(enabled: boolean): Promise<void> {
+  await send({ type: 'setEnabled', enabled });
+  await refreshReport();
 }
 
-function exportJson(): void {
-  const payload = {
-    generatedAt: new Date().toISOString(),
-    tabId,
-    report: latestReport,
-  };
-  download(`angular-scan-report-${Date.now()}.json`, JSON.stringify(payload, null, 2), 'application/json');
+async function record(action: 'start' | 'stop' | 'close'): Promise<void> {
+  await send({ type: 'record', action });
+  await refreshReport();
 }
 
-function exportCsv(): void {
-  const headers = ['id', 'name', 'renders', 'wasted', 'rps5s', 'rpsPeak', 'sourceFile', 'sourceLine'];
-  const lines = [headers.join(',')];
-  for (const r of latestReport) {
-    lines.push(
-      [
-        r.id,
-        csvEscape(r.name),
-        r.renders,
-        r.wasted,
-        r.rps5s,
-        r.rpsPeak,
-        csvEscape(r.sourceLocation?.file ?? ''),
-        r.sourceLocation?.line ?? '',
-      ].join(','),
-    );
+function editorSettings() {
+  return { editor: optEditor.value as Editor, folder: optFolder.value.trim() };
+}
+
+function saveEditor(): void {
+  const settings = editorSettings();
+  if (settings.folder && !isFullPath(settings.folder)) {
+    showToast('Use the full path, for example /Users/me/my-app');
+    return;
   }
-  download(`angular-scan-report-${Date.now()}.csv`, lines.join('\n'), 'text/csv');
+  void saveEditorSettings(host, settings);
 }
 
-function csvEscape(value: string): string {
-  if (!value) return '';
-  // Neutralize spreadsheet formula injection: a leading =, +, -, @ makes Excel
-  // evaluate the cell. Prefix with a tab so it stays inert text.
-  const safe = /^[=+\-@]/.test(value) ? `\t${value}` : value;
-  if (/[",\n]/.test(safe)) return `"${safe.replace(/"/g, '""')}"`;
-  return safe;
-}
-
-function download(filename: string, content: string, mime: string): void {
-  const blob = new Blob([content], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+function openSource(group: ComponentGroup): void {
+  const settings = editorSettings();
+  if (!isFullPath(settings.folder)) {
+    document.querySelector<HTMLDetailsElement>('.options')!.open = true;
+    optFolder.focus();
+    showToast('Add your project folder first');
+    return;
+  }
+  const url = editorUrl(settings, group.source);
+  if (url) openEditor(url);
+  else showToast('This path is outside your project');
 }
 
 function sendPatch(patch: Partial<ScanOptions>): void {
@@ -359,10 +324,4 @@ async function query(msg: PopupQuery): Promise<BgTabStateResponse | null> {
   } catch {
     return null;
   }
-}
-
-function setUnsupported(text: string): void {
-  detection.classList.add('status--no');
-  if (detectionText) detectionText.textContent = text;
-  enabledInput.disabled = true;
 }

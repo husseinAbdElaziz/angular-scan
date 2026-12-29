@@ -6,14 +6,19 @@ import type { RenderKind } from '../../models/RenderKind';
 export class ComponentTracker {
   private readonly byInstance = new WeakMap<object, ComponentStats>();
   private readonly byElement = new Map<Element, object>();
-  /** Strong refs so reset() can delete matching WeakMap entries. */
+  /** We can't loop over a WeakMap, so reset() uses this to know what to delete */
   private readonly trackedInstances = new Set<object>();
 
   readonly totalRenders = signal(0);
   readonly totalUnnecessary = signal(0);
   readonly trackedComponents = signal<readonly ComponentStats[]>([]);
 
-  recordRender(instance: object, hostElement: Element, kind: RenderKind): ComponentStats {
+  recordRender(
+    instance: object,
+    hostElement: Element,
+    kind: RenderKind,
+    newCopies: readonly string[] = [],
+  ): ComponentStats {
     const DEFAULT = {
       componentName: instance.constructor.name,
       hostElement,
@@ -21,6 +26,7 @@ export class ComponentTracker {
       unnecessaryRenders: 0,
       lastRenderKind: kind,
       lastRenderTimestamp: 0,
+      newCopies: [],
     };
     const prev = this.byInstance.get(instance) ?? DEFAULT;
 
@@ -31,6 +37,7 @@ export class ComponentTracker {
       unnecessaryRenders: prev.unnecessaryRenders + (isUnnecessary ? 1 : 0),
       lastRenderKind: kind,
       lastRenderTimestamp: Date.now(),
+      newCopies: [...new Set([...prev.newCopies, ...newCopies])],
     };
 
     this.byInstance.set(instance, next);

@@ -1,17 +1,24 @@
-import { DEFAULT_OPTIONS, type DetectionState, type ScanOptions, type TickSummary } from '@shared/settings';
+import type { Recording } from '@shared/messages';
+import {
+  DEFAULT_OPTIONS,
+  type DetectionState,
+  type ScanOptions,
+  type TickSummary,
+} from '@shared/settings';
 
 export interface TabState {
   tabId: number;
   host: string | null;
   detected: DetectionState;
+  /** Ids of the frames (page or iframes) that run Angular in dev mode */
+  frames: number[];
   options: ScanOptions;
+  recording?: Recording;
   lastSummary?: TickSummary;
 }
 
-// The MV3 service worker is terminated after ~30s idle, which wipes this Map and
-// would otherwise lose detection/options mid-session. Mirror every tab's state
-// into chrome.storage.session (in-memory, survives SW restarts, cleared when the
-// browser closes) and rehydrate the Map the first time the SW wakes.
+// Chrome stops the service worker after ~30s without work, and this Map is lost
+// So we keep a copy in chrome.storage.session and load it when the worker starts again
 const tabs = new Map<number, TabState>();
 const keyFor = (tabId: number): string => `tab:${tabId}`;
 
@@ -31,7 +38,7 @@ async function doHydrate(): Promise<void> {
       if (typeof state.tabId === 'number' && !tabs.has(state.tabId)) tabs.set(state.tabId, state);
     }
   } catch {
-    // storage.session unavailable — fall back to in-memory only
+    // No storage.session, so the state is only in memory
   }
 }
 
@@ -46,6 +53,7 @@ export function getTab(tabId: number): TabState {
       tabId,
       host: null,
       detected: { mode: 'unknown' },
+      frames: [],
       options: { ...DEFAULT_OPTIONS },
     };
     tabs.set(tabId, state);
@@ -64,7 +72,7 @@ function persist(state: TabState): void {
   try {
     void chrome.storage.session.set({ [keyFor(state.tabId)]: state });
   } catch {
-    // ignore — best-effort persistence
+    // Not critical, the Map still has the state
   }
 }
 

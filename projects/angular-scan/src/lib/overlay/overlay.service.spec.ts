@@ -1,116 +1,89 @@
 import { TestBed } from '@angular/core/testing';
-import { makeComponentStats } from '../services/component-tracker/component-tracker.fixtures';
+import type { BrowserWindow } from '../models/BrowserWindow';
+import { ComponentTracker } from '../services/component-tracker/component-tracker';
 import { ScanConfigService } from '../services/scan-config/scan-config.service';
-import { ANGULAR_SCAN_OPTIONS } from '../tokens';
+import { ANGULAR_SCAN_OPTIONS, WINDOW } from '../tokens';
+import { makeFakeContext, makeHost } from './canvas.fixtures';
 import { OverlayService } from './overlay.service';
 
-describe('OverlayService', () => {
+describe('OverlayService badges', () => {
   let svc: OverlayService;
-  let config: ScanConfigService;
+  let tracker: ComponentTracker;
+  let host: HTMLElement;
+  let nextFrame: () => string[];
 
   beforeEach(() => {
+    const { ctx, texts } = makeFakeContext();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as null);
+
+    let frame: FrameRequestCallback = () => {};
+    const win = {
+      innerWidth: 800,
+      innerHeight: 600,
+      performance: { now: () => 0 },
+      requestAnimationFrame: (callback: FrameRequestCallback) => {
+        frame = callback;
+        return 1;
+      },
+      cancelAnimationFrame: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    } as unknown as BrowserWindow;
+    nextFrame = () => {
+      texts.length = 0;
+      frame(0);
+      return texts.map((t) => t.text);
+    };
+
     TestBed.configureTestingModule({
-      providers: [{ provide: ANGULAR_SCAN_OPTIONS, useValue: {} }],
+      providers: [
+        { provide: ANGULAR_SCAN_OPTIONS, useValue: {} },
+        { provide: WINDOW, useValue: win },
+      ],
     });
     svc = TestBed.inject(OverlayService);
-    config = TestBed.inject(ScanConfigService);
+    tracker = TestBed.inject(ComponentTracker);
+    svc.initialize();
+
+    host = makeHost(50, 100, 300, 40);
+    const instance = {};
+    tracker.recordRender(instance, host, 'render');
+    tracker.recordRender(instance, host, 'unnecessary');
+    tracker.snapshotTrackedComponents();
   });
 
-  describe('onComponentChecked — badge lifecycle', () => {
-    it('creates a badge when showBadges is true', () => {
-      const el = document.createElement('div');
-      document.body.appendChild(el);
-
-      svc.onComponentChecked(makeComponentStats({ hostElement: el }));
-
-      expect(el.querySelector('div')).not.toBeNull();
-      el.remove();
-    });
-
-    it('sets the badge title with component name and render counts', () => {
-      const el = document.createElement('div');
-      document.body.appendChild(el);
-
-      svc.onComponentChecked(
-        makeComponentStats({ hostElement: el, componentName: 'MyComp', totalRenders: 3, unnecessaryRenders: 1 }),
-      );
-
-      expect((el.querySelector('div') as HTMLElement).title).toBe('MyComp: 3 renders, 1 unnecessary');
-      el.remove();
-    });
-
-    it('does not create a badge when showBadges is false', () => {
-      config.showBadges.set(false);
-      const el = document.createElement('div');
-      document.body.appendChild(el);
-
-      svc.onComponentChecked(makeComponentStats({ hostElement: el }));
-
-      expect(el.querySelector('div')).toBeNull();
-      el.remove();
-    });
-
-    it('removes an existing badge when showBadges is toggled off', () => {
-      const el = document.createElement('div');
-      document.body.appendChild(el);
-
-      svc.onComponentChecked(makeComponentStats({ hostElement: el }));
-      config.showBadges.set(false);
-      svc.onComponentChecked(makeComponentStats({ hostElement: el }));
-
-      expect(el.querySelector('div')).toBeNull();
-      el.remove();
-    });
+  afterEach(() => {
+    svc.destroy();
+    host.remove();
+    vi.restoreAllMocks();
   });
 
-  describe('pruneStaleBadges', () => {
-    it('removes badge map entries for disconnected hosts', () => {
-      const el = document.createElement('div');
-      document.body.appendChild(el);
-
-      svc.onComponentChecked(makeComponentStats({ hostElement: el }));
-      el.remove();
-      svc.pruneStaleBadges();
-
-      const el2 = document.createElement('div');
-      document.body.appendChild(el2);
-      svc.onComponentChecked(makeComponentStats({ hostElement: el2 }));
-      expect(el2.querySelector('div')).not.toBeNull();
-      el2.remove();
-    });
+  it('shows the renders and the wasted renders of a component', () => {
+    expect(nextFrame()).toEqual(['2', '1 wasted']);
   });
 
-  describe('removeBadge', () => {
-    it('removes the badge for the given element', () => {
-      const el = document.createElement('div');
-      document.body.appendChild(el);
-
-      svc.onComponentChecked(makeComponentStats({ hostElement: el }));
-      svc.removeBadge(el);
-
-      expect(el.querySelector('div')).toBeNull();
-      el.remove();
-    });
-
-    it('is a no-op for elements without a badge', () => {
-      expect(() => svc.removeBadge(document.createElement('div'))).not.toThrow();
-    });
+  it('does not change the component', () => {
+    nextFrame();
+    expect(host.childNodes).toHaveLength(0);
+    expect(host.getAttribute('style')).toBeNull();
   });
 
-  describe('destroy', () => {
-    it('removes all badges from the DOM', () => {
-      const el1 = document.createElement('div');
-      const el2 = document.createElement('span');
-      document.body.append(el1, el2);
+  it('hides and shows the badges as soon as the setting changes', () => {
+    const { showBadges } = TestBed.inject(ScanConfigService);
+    showBadges.set(false);
+    expect(nextFrame()).toEqual([]);
+    showBadges.set(true);
+    expect(nextFrame()).toEqual(['2', '1 wasted']);
+  });
 
-      svc.onComponentChecked(makeComponentStats({ hostElement: el1 }));
-      svc.onComponentChecked(makeComponentStats({ hostElement: el2 }));
-      svc.destroy();
+  it('removes the badges after a reset', () => {
+    tracker.reset();
+    expect(nextFrame()).toEqual([]);
+  });
 
-      expect(el1.querySelector('div')).toBeNull();
-      expect(el2.querySelector('div')).toBeNull();
-      el1.remove();
-      el2.remove();
-    });
+  it('destroy removes the canvas', () => {
+    expect(document.body.querySelector('canvas')).not.toBeNull();
+    svc.destroy();
+    expect(document.body.querySelector('canvas')).toBeNull();
   });
 });

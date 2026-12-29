@@ -1,10 +1,7 @@
 import type { RenderKind } from './RenderKind';
 
 export interface FlashRect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
+  element: Element;
   kind: RenderKind;
   startTime: number;
   durationMs: number;

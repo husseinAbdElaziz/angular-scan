@@ -1,113 +1,113 @@
-<div
-  class="toolbar"
-  role="complementary"
-  aria-label="Angular Scan DevTools"
->
-  <div
-    class="toolbar__header"
-    data-toolbar-drag-handle
-    title="Drag to move panel"
-  >
-    <span class="toolbar__logo" aria-hidden="true">◉</span>
-    <span class="toolbar__title">angular-scan</span>
-
+<div class="toolbar" [class.toolbar--open]="open()" role="complementary" aria-label="Angular Scan">
+  <div class="toolbar__header" data-toolbar-drag-handle title="Drag to move">
+    <svg class="toolbar__logo" viewBox="0 0 20 20" aria-hidden="true">
+      <path class="toolbar__logo-shield" d="M10 1 18 4 17 14 10 19 3 14 2 4Z" />
+      <path class="toolbar__logo-pulse" d="M5 10.5h2.5L9 7l2 6 1.5-2.5H15" />
+    </svg>
+    <span class="toolbar__title">{{ open() ? 'Angular Scan' : status() }}</span>
+    @if (open()) {
+      <angular-scan-toolbar-setting label="Scanning" configKey="enabled" />
+    }
     <button
-      class="toolbar__btn"
+      class="toolbar__btn toolbar__btn--icon"
       type="button"
-      data-toolbar-action="toggle-enabled"
-      [attr.aria-pressed]="enabled()"
-      [title]="scanningPausedTitle()"
-    >{{ scanningToggleIcon() }}</button>
-
-    <button
-      class="toolbar__btn"
-      type="button"
-      data-toolbar-action="toggle-settings"
-      [attr.aria-pressed]="settingsOpen()"
-      title="Settings"
-    >⚙</button>
-
-    <button
-      class="toolbar__btn"
-      type="button"
-      data-toolbar-action="toggle-expanded"
-      [attr.aria-pressed]="expanded()"
-      [title]="expandInspectorTitle()"
-    >{{ expandInspectorIcon() }}</button>
+      data-toolbar-action="toggle-open"
+      aria-label="Details"
+      [attr.aria-expanded]="open()"
+      [title]="open() ? 'Make it small' : 'Show details'"
+    >
+      <svg class="toolbar__chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 10 4-4 4 4" /></svg>
+    </button>
   </div>
 
-  <div class="toolbar__stats">
-    <span class="toolbar__stat" title="Total change detection checks">
-      <span class="toolbar__stat-label">checks</span>
-      <strong class="toolbar__stat-value">{{ tracker.totalRenders() }}</strong>
-    </span>
-    <span
-      class="toolbar__stat"
-      [class.toolbar__stat--warn]="showWastedWarning()"
-      title="Unnecessary renders: component was checked but DOM did not change"
-    >
-      <span class="toolbar__stat-label">wasted</span>
-      <strong class="toolbar__stat-value">{{ tracker.totalUnnecessary() }}</strong>
-    </span>
-  </div>
-
-  @if (settingsOpen()) {
-    <div class="toolbar__settings" role="group" aria-label="Scan settings">
-      @for (toggle of settingToggles; track toggle.key) {
-        <angular-scan-toolbar-setting
-          [label]="toggle.label"
-          [configKey]="toggle.key"
-        />
-      }
-
-      <label class="toolbar__setting toolbar__setting--column">
-        <span class="toolbar__setting-label">
-          Flash duration
-          <span class="toolbar__setting-value">{{ flashDurationText() }}</span>
-        </span>
-        <input
-          class="toolbar__slider"
-          type="range"
-          min="100"
-          max="2000"
-          step="100"
-          data-toolbar-input="flash-duration"
-          [value]="flashDurationMs()"
-          aria-label="Flash duration in milliseconds"
-        />
-      </label>
-
-      <button
-        class="toolbar__reset"
-        type="button"
-        data-toolbar-action="reset-stats"
-        title="Clear all render stats"
-      >↺ Reset stats</button>
-    </div>
-  }
-
-  @if (expanded()) {
-    <div
-      class="toolbar__inspector"
-      role="list"
-      aria-label="Component render counts"
-    >
-      @for (comp of tracker.trackedComponents(); track comp.hostElement) {
-        <div
-          class="toolbar__component"
-          role="listitem"
-          [class.toolbar__component--warn]="comp.lastRenderKind === 'unnecessary'"
-          [title]="comp.componentName + ' — ' + comp.totalRenders + ' checks, ' + comp.unnecessaryRenders + ' wasted'"
-        >
-          <span class="toolbar__component-name">{{ comp.componentName }}</span>
-          <span class="toolbar__component-count">{{ comp.totalRenders }}</span>
-          @if (comp.unnecessaryRenders > 0) {
-            <span class="toolbar__component-wasted" aria-label="wasted renders">
-              {{ comp.unnecessaryRenders }}W
-            </span>
-          }
+  @if (open()) {
+    <div class="toolbar__summary">
+      @if (renders(); as total) {
+        <div>
+          <span class="toolbar__percent">{{ wastedPercent() }}</span> of renders were wasted
         </div>
+        <div class="toolbar__bar toolbar__bar--big" [style.--needed-part]="neededPart(total, wasted())"></div>
+        <div class="toolbar__legend">
+          <span class="toolbar__legend-needed"><b class="toolbar__count">{{ total - wasted() }}</b> needed</span>
+          <span class="toolbar__legend-wasted">
+            <b class="toolbar__count">{{ wasted() }}</b> wasted (nothing changed)
+          </span>
+        </div>
+      } @else if (enabled()) {
+        No renders yet. Click around in your app.
+      } @else {
+        Scanning is off.
       }
+    </div>
+
+    @if (expanded()) {
+      <ul class="toolbar__inspector" aria-label="Components, most wasted first" tabindex="0">
+        @for (group of groups(); track group.name) {
+          <li class="toolbar__component">
+            <span class="toolbar__component-name" [title]="group.name">{{ group.name }}</span>
+            @if (group.copies > 1) {
+              <span class="toolbar__component-copies">×{{ group.copies }}</span>
+            }
+            <span class="toolbar__component-renders">
+              {{ group.wasted }} wasted of {{ group.renders }}
+              <span
+                class="toolbar__bar"
+                [style.width.%]="(group.renders / maxRenders()) * 100"
+                [style.--needed-part]="neededPart(group.renders, group.wasted)"
+              ></span>
+            </span>
+            @if (group.newCopies.length > 0) {
+              <span class="toolbar__component-hint" title="The object is new, but its content is the same. Keep it in a signal or a computed().">
+                New copy, same data: {{ group.newCopies.join(', ') }}
+              </span>
+            }
+          </li>
+        } @empty {
+          <li class="toolbar__empty">Nothing here yet.</li>
+        }
+      </ul>
+    }
+
+    @if (settingsOpen()) {
+      <div class="toolbar__settings" role="group" aria-label="Options">
+        <angular-scan-toolbar-setting label="Flash components" configKey="showOverlay" />
+        <angular-scan-toolbar-setting label="Show render counts" configKey="showBadges" />
+        <label class="toolbar__duration">
+          <span>Flash length</span>
+          <input
+            class="toolbar__slider"
+            type="range"
+            min="100"
+            max="2000"
+            step="100"
+            data-toolbar-input="flash-duration"
+            [value]="flashDurationMs()"
+          />
+          <span class="toolbar__duration-value">{{ flashDurationMs() }} ms</span>
+        </label>
+      </div>
+    }
+
+    <div class="toolbar__actions">
+      <button
+        class="toolbar__btn"
+        type="button"
+        data-toolbar-action="toggle-expanded"
+        [attr.aria-expanded]="expanded()"
+      >
+        Components
+      </button>
+      <button
+        class="toolbar__btn"
+        type="button"
+        data-toolbar-action="toggle-settings"
+        [attr.aria-expanded]="settingsOpen()"
+      >
+        Options
+      </button>
+      <button class="toolbar__btn toolbar__btn--last" type="button" data-toolbar-action="reset-stats">
+        Reset
+      </button>
     </div>
   }
 </div>

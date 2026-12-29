@@ -1,338 +1,321 @@
-import { copyText } from '@shared/clipboard';
-import type { ComponentReport, ScanTabInfo, ScanTabsResponse } from '@shared/messages';
-import { type LoadedReport, parseReportFile, summarize } from './parse';
+import { editorUrl, getEditorSettings, openEditor } from '@shared/editor';
+import { saveCsv, saveJson } from '@shared/export';
+import type { Fps, ReportResponse, ScanTabInfo, ScanTabsResponse } from '@shared/messages';
+import {
+  copyLabel,
+  copySource,
+  drawBar,
+  drawHint,
+  drawSource,
+  drawSummary,
+  drawWhy,
+  groupComponents,
+  percent,
+  showToast,
+  syncRows,
+  toggleWhy,
+  type ComponentGroup,
+} from '@shared/view';
+import { type LoadedReport, parseReportFile } from './parse';
 
-type SortKey = 'name' | 'renders' | 'wasted' | 'rps5s' | 'rpsPeak' | 'source';
+type SortKey = 'name' | 'renders' | 'wasted' | 'perSecond';
+
+const REFRESH_MS = 1500;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-const sourceLabel = $('source-label');
-const modeLive = $<HTMLInputElement>('mode-live');
-const modeFile = $<HTMLInputElement>('mode-file');
-const panelLive = $('panel-live');
-const panelFile = $('panel-file');
+const liveBar = $('live-bar');
+const fileBar = $('file-bar');
 const tabSelect = $<HTMLSelectElement>('tab-select');
-const refreshBtn = $<HTMLButtonElement>('refresh');
 const autoInput = $<HTMLInputElement>('auto');
-const dropzone = $('dropzone');
 const fileInput = $<HTMLInputElement>('file-input');
-const cards = $('cards');
-const barsSection = $('bars-section');
-const barsEl = $('bars');
-const tableSection = $('table-section');
-const reportBody = $<HTMLTableSectionElement>('report-body');
+const saveJsonBtn = $<HTMLButtonElement>('save-json');
+const saveCsvBtn = $<HTMLButtonElement>('save-csv');
+const emptyEl = $('empty');
+const resultsEl = $('results');
+const tableBody = $<HTMLTableSectionElement>('report-body');
+const rowTemplate = $<HTMLTemplateElement>('row');
 const searchInput = $<HTMLInputElement>('search');
 const onlyWasted = $<HTMLInputElement>('only-wasted');
-const rowCount = $('row-count');
-const emptyEl = $('empty');
-
-const BAR_TOP_N = 15;
+const headers = document.querySelectorAll<HTMLElement>('th[data-sort]');
 
 let current: LoadedReport | null = null;
-let sortKey: SortKey = 'renders';
+let fps: Fps | undefined;
+let groups: ComponentGroup[] = [];
+let before: { label: string; groups: Map<string, ComponentGroup> } | null = null;
+let pickBefore = false;
+const hosts = new Map<string, string>();
+let sortKey: SortKey = 'wasted';
 let sortDesc = true;
-let autoTimer: number | null = null;
-let toastEl: HTMLElement | null = null;
-let toastTimer: number | null = null;
 
 void boot();
 
 async function boot(): Promise<void> {
-  wireSourceModes();
-  wireUpload();
-  wireTableControls();
-  await loadTabs();
+  wireSource();
+  wireFile();
+  wireTable();
+  // The popup sends the id of the tab the user came from
+  await loadTabs(new URLSearchParams(location.search).get('tab') ?? '');
+  setInterval(() => {
+    if (autoInput.checked && !document.hidden && isLive()) void loadFromTab();
+  }, REFRESH_MS);
 }
 
-// --- source modes -----------------------------------------------------------
-function wireSourceModes(): void {
-  const apply = () => {
-    const live = modeLive.checked;
-    panelLive.hidden = !live;
-    panelFile.hidden = live;
-    stopAuto();
-    if (live) void loadFromTab();
-  };
-  modeLive.addEventListener('change', apply);
-  modeFile.addEventListener('change', apply);
-  refreshBtn.addEventListener('click', () => void loadFromTab());
+function isLive(): boolean {
+  return current?.origin !== 'file';
+}
+
+function wireSource(): void {
   tabSelect.addEventListener('change', () => void loadFromTab());
-  autoInput.addEventListener('change', () => (autoInput.checked ? startAuto() : stopAuto()));
+  autoInput.addEventListener('change', () => autoInput.checked && void loadFromTab());
+  $('back-to-live').addEventListener('click', () => {
+    current = null;
+    void loadTabs(tabSelect.value);
+  });
+  // The user can open an app or start scanning in another tab, then come back here
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && isLive()) void loadTabs(tabSelect.value);
+  });
+  saveJsonBtn.addEventListener('click', () =>
+    saveJson(Number(tabSelect.value), current?.rows ?? []),
+  );
+  saveCsvBtn.addEventListener('click', () => saveCsv(current?.rows ?? []));
 }
 
-async function loadTabs(): Promise<void> {
+async function loadTabs(selected: string): Promise<void> {
   const res = await sendMessage<ScanTabsResponse>({ type: 'listScanTabs' });
   const tabs = res?.tabs ?? [];
-  tabSelect.innerHTML = '';
+  tabs.forEach((t) => hosts.set(String(t.tabId), t.host ?? ''));
+  tabSelect.replaceChildren(...tabs.map((t) => new Option(tabLabel(t), String(t.tabId))));
+  if (tabs.some((t) => String(t.tabId) === selected)) tabSelect.value = selected;
   if (tabs.length === 0) {
-    const opt = document.createElement('option');
-    opt.textContent = 'No active Angular Scan tabs';
-    opt.value = '';
-    tabSelect.appendChild(opt);
-    tabSelect.disabled = true;
-    refreshBtn.disabled = true;
-    autoInput.disabled = true;
+    current = null;
+    render();
     return;
   }
-  tabSelect.disabled = false;
-  refreshBtn.disabled = false;
-  autoInput.disabled = false;
-  for (const t of tabs) {
-    const opt = document.createElement('option');
-    opt.value = String(t.tabId);
-    opt.textContent = tabLabel(t);
-    tabSelect.appendChild(opt);
-  }
-  if (modeLive.checked) void loadFromTab();
+  await loadFromTab();
 }
 
 function tabLabel(t: ScanTabInfo): string {
-  const host = t.host ?? (t.url ? safeHost(t.url) : '');
-  const title = t.title || host || `Tab ${t.tabId}`;
-  return host && !title.includes(host) ? `${title} — ${host}` : title;
+  const title = t.title || `Tab ${t.tabId}`;
+  return t.host && !title.includes(t.host) ? `${title} (${t.host})` : title;
 }
 
 async function loadFromTab(): Promise<void> {
-  const tabId = Number(tabSelect.value);
-  if (!Number.isFinite(tabId) || tabId <= 0) return;
-  const res = await sendMessage<{ ok: boolean; report?: ComponentReport[] }>({
+  const tabId = tabSelect.value;
+  if (!tabId) return;
+  const res = await sendMessage<ReportResponse>({
     type: 'popupQuery',
-    tabId,
+    tabId: Number(tabId),
     payload: { type: 'getReport' },
   });
-  if (!res?.ok) {
-    showToast('Could not read that tab');
-    return;
-  }
-  const label = tabSelect.options[tabSelect.selectedIndex]?.text ?? `Tab ${tabId}`;
-  current = { origin: 'live', label, rows: res.report ?? [] };
+  // The user may have opened a file or picked another tab while we were waiting
+  if (!isLive() || tabSelect.value !== tabId) return;
+  current = {
+    origin: 'live',
+    label: tabSelect.selectedOptions[0]?.text ?? '',
+    rows: res?.report ?? [],
+  };
+  fps = res?.fps;
   render();
 }
 
-function startAuto(): void {
-  stopAuto();
-  autoTimer = window.setInterval(() => void loadFromTab(), 1500);
-}
-function stopAuto(): void {
-  if (autoTimer != null) {
-    clearInterval(autoTimer);
-    autoTimer = null;
-  }
-}
-window.addEventListener('unload', stopAuto);
-
-// --- upload ------------------------------------------------------------------
-function wireUpload(): void {
-  dropzone.addEventListener('click', () => fileInput.click());
-  dropzone.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      fileInput.click();
-    }
+function wireFile(): void {
+  $('open-file').addEventListener('click', () => pickFile(false));
+  $('compare').addEventListener('click', () => pickFile(true));
+  $('stop-compare').addEventListener('click', () => {
+    before = null;
+    render();
   });
   fileInput.addEventListener('change', () => {
     const file = fileInput.files?.[0];
-    if (file) void loadFile(file);
+    if (file) void loadFile(file, pickBefore);
+    // Lets the user open the same file again
+    fileInput.value = '';
   });
-  dropzone.addEventListener('dragover', (e) => {
+  document.addEventListener('dragover', (e) => {
     e.preventDefault();
-    dropzone.classList.add('dragover');
+    document.body.classList.add('dragover');
   });
-  dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
-  dropzone.addEventListener('drop', (e) => {
+  document.addEventListener('dragleave', (e) => {
+    if (!e.relatedTarget) document.body.classList.remove('dragover');
+  });
+  document.addEventListener('drop', (e) => {
     e.preventDefault();
-    dropzone.classList.remove('dragover');
+    document.body.classList.remove('dragover');
     const file = e.dataTransfer?.files?.[0];
     if (file) void loadFile(file);
   });
 }
 
-async function loadFile(file: File): Promise<void> {
+function pickFile(asBefore: boolean): void {
+  pickBefore = asBefore;
+  fileInput.click();
+}
+
+async function loadFile(file: File, asBefore = false): Promise<void> {
   try {
-    const text = await file.text();
-    current = parseReportFile(file.name, text);
+    const report = parseReportFile(file.name, await file.text());
+    if (asBefore)
+      before = {
+        label: file.name,
+        groups: new Map(groupComponents(report.rows).map((g) => [g.key, g])),
+      };
+    else current = report;
     render();
   } catch (err) {
-    showToast(`Failed to read file: ${err instanceof Error ? err.message : 'unknown error'}`);
+    showToast(`Can’t read this file: ${err instanceof Error ? err.message : 'unknown error'}`);
   }
 }
 
-// --- rendering ---------------------------------------------------------------
 function render(): void {
-  if (!current) return;
-  const at = current.generatedAt ? ` · ${new Date(current.generatedAt).toLocaleString()}` : '';
-  sourceLabel.textContent = `${current.origin === 'live' ? 'Live' : 'File'}: ${current.label}${at}`;
+  const live = isLive();
+  const rows = current?.rows ?? [];
+  liveBar.hidden = !live || tabSelect.options.length === 0;
+  fileBar.hidden = live;
+  saveJsonBtn.hidden = !live;
+  saveCsvBtn.hidden = !live;
+  saveJsonBtn.disabled = rows.length === 0;
+  saveCsvBtn.disabled = rows.length === 0;
+  $('source-label').textContent = sourceText();
 
-  const has = current.rows.length > 0;
-  cards.hidden = !has;
-  barsSection.hidden = !has;
-  tableSection.hidden = !has;
-  emptyEl.hidden = has;
-  if (!has) {
-    emptyEl.textContent = 'This report has no components.';
+  $('compare-bar').hidden = !before || rows.length === 0;
+
+  emptyEl.hidden = rows.length > 0;
+  resultsEl.hidden = rows.length === 0;
+  if (rows.length === 0) {
+    renderEmpty();
     return;
   }
 
-  renderCards();
-  renderBars();
+  groups = groupComponents(rows);
+  drawSummary(groups);
+  $('stat-components').textContent = String(groups.length);
+  $('stat-renders').textContent = String(sum(groups, 'renders'));
+  $('stat-fps-box').hidden = !live || fps?.lowest == null;
+  $('stat-fps').textContent = String(fps?.lowest ?? '');
+  if (before) compareWith(before);
   renderTable();
 }
 
-function renderCards(): void {
-  const s = summarize(current!.rows);
-  $('c-components').textContent = String(s.components);
-  $('c-renders').textContent = String(s.totalRenders);
-  $('c-wasted').textContent = String(s.totalWasted);
-  $('c-wasted-pct').textContent = `${s.wastedPct}%`;
-  $('c-peak').textContent = s.peakRate.toFixed(2);
-  $('c-source-pct').textContent = `${s.withSourcePct}%`;
+function sum(list: ComponentGroup[], key: 'renders' | 'wasted'): number {
+  return list.reduce((total, group) => total + group[key], 0);
 }
 
-function renderBars(): void {
-  const top = [...current!.rows].sort((a, b) => b.renders - a.renders).slice(0, BAR_TOP_N);
-  const max = top.reduce((m, r) => Math.max(m, r.renders), 0) || 1;
-  barsEl.innerHTML = '';
-  const frag = document.createDocumentFragment();
-  for (const r of top) {
-    const good = Math.max(0, r.renders - r.wasted);
-    const row = document.createElement('div');
-    row.className = 'bar-row';
-
-    const name = document.createElement('span');
-    name.className = 'bar-row__name';
-    name.textContent = r.name;
-    name.title = r.name;
-
-    const bar = document.createElement('div');
-    bar.className = 'bar';
-    const green = document.createElement('span');
-    green.className = 'bar__render';
-    green.style.width = `${(good / max) * 100}%`;
-    const red = document.createElement('span');
-    red.className = 'bar__wasted';
-    red.style.width = `${(r.wasted / max) * 100}%`;
-    red.style.left = `${(good / max) * 100}%`;
-    bar.append(green, red);
-
-    const val = document.createElement('span');
-    val.className = 'bar-row__val';
-    val.textContent = `${r.renders} / ${r.wasted}`;
-
-    row.append(name, bar, val);
-    frag.appendChild(row);
+function compareWith({ label, groups: old }: NonNullable<typeof before>): void {
+  const oldGroups = [...old.values()];
+  const describe = (list: ComponentGroup[]) =>
+    `${percent(sum(list, 'wasted'), sum(list, 'renders'))} wasted of ${sum(list, 'renders')} renders`;
+  $('compare-text').textContent = `${label}: ${describe(oldGroups)}. Now: ${describe(groups)}.`;
+  // A component that is gone is good to know too
+  const keys = new Set(groups.map((g) => g.key));
+  for (const group of oldGroups) {
+    if (keys.has(group.key)) continue;
+    groups.push({ ...group, ids: [], renders: 0, wasted: 0, perSecond: 0, newCopies: [], why: [] });
   }
-  barsEl.appendChild(frag);
 }
 
-function visibleRows(): ComponentReport[] {
-  const q = searchInput.value.trim().toLowerCase();
-  let rows = current!.rows;
-  if (q) rows = rows.filter((r) => r.name.toLowerCase().includes(q));
-  if (onlyWasted.checked) rows = rows.filter((r) => r.wasted > 0);
-  return sortRows(rows, sortKey, sortDesc);
+/** The tab picker already shows the live tab, so only files need a label */
+function sourceText(): string {
+  if (current?.origin !== 'file') return '';
+  const savedAt = current.generatedAt
+    ? `, saved ${new Date(current.generatedAt).toLocaleString()}`
+    : '';
+  return `${current.label}${savedAt}`;
+}
+
+function renderEmpty(): void {
+  let title = 'No Angular tabs found';
+  let text =
+    'Open your Angular app in dev mode and start scanning from the Angular Scan icon. Then come back here. You can also drop a saved report on this page.';
+  if (current?.origin === 'file') {
+    title = 'This file has no components';
+    text = 'Open another file, or go back to your live tabs.';
+  } else if (current) {
+    title = 'No data from this tab yet';
+    text = 'Go to the tab, click the Angular Scan icon and start scanning.';
+  }
+  $('empty-title').textContent = title;
+  $('empty-text').textContent = text;
 }
 
 function renderTable(): void {
-  const rows = visibleRows();
-  document.querySelectorAll<HTMLElement>('.report thead th').forEach((th) => {
-    const active = th.dataset.sort === sortKey;
-    th.classList.toggle('sorted', active);
-    th.classList.toggle('asc', active && !sortDesc);
+  headers.forEach((th) => {
+    if (th.dataset.sort === sortKey) th.ariaSort = sortDesc ? 'descending' : 'ascending';
+    else th.ariaSort = null;
   });
-  rowCount.textContent = `${rows.length} of ${current!.rows.length}`;
-  reportBody.innerHTML = '';
-  const frag = document.createDocumentFragment();
-  for (const r of rows) {
-    const tr = document.createElement('tr');
-    if (r.wasted > 0 && r.wasted > r.renders - r.wasted) tr.classList.add('wasted-heavy');
-    appendNameCell(tr, r);
-    appendCell(tr, String(r.renders), 'num');
-    appendCell(tr, String(r.wasted), 'num wasted');
-    appendCell(tr, r.rps5s.toFixed(2), 'num');
-    appendCell(tr, r.rpsPeak.toFixed(2), 'num');
-    appendCell(tr, formatSource(r), 'source', formatSourceTitle(r));
-    frag.appendChild(tr);
-  }
-  reportBody.appendChild(frag);
+  const query = searchInput.value.trim().toLowerCase();
+  const visible = groups
+    .filter((g) => g.name.toLowerCase().includes(query) && (!onlyWasted.checked || g.wasted > 0))
+    .sort(compare);
+  const max = Math.max(1, ...groups.map((g) => g.renders));
+  $('row-count').textContent = `${visible.length} of ${groups.length}`;
+  syncRows(
+    tableBody,
+    visible,
+    () => rowTemplate.content.firstElementChild!.cloneNode(true) as HTMLElement,
+    (row, group) => updateRow(row, group, max),
+  );
 }
 
-function appendCell(tr: HTMLTableRowElement, text: string, className = '', title?: string): void {
-  const td = document.createElement('td');
-  if (className) td.className = className;
-  td.textContent = text;
-  if (title) td.title = title;
-  tr.appendChild(td);
+function compare(a: ComponentGroup, b: ComponentGroup): number {
+  const direction = sortDesc ? -1 : 1;
+  const order = sortKey === 'name' ? a.name.localeCompare(b.name) : a[sortKey] - b[sortKey];
+  return order * direction || b.renders - a.renders;
 }
 
-function appendNameCell(tr: HTMLTableRowElement, row: ComponentReport): void {
-  const td = document.createElement('td');
-  td.className = 'name';
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.className = 'name-link';
-  btn.textContent = row.name;
-  const hasSource = !!row.sourceLocation?.file;
-  td.classList.toggle('no-source', !hasSource);
-  btn.title = hasSource ? `Copy ${formatSourceTitle(row)}` : `Copy "${row.name}" — no source`;
-  btn.addEventListener('click', () => void copySource(row));
-  td.appendChild(btn);
-  tr.appendChild(td);
+function updateRow(row: HTMLElement, group: ComponentGroup, max: number): void {
+  const part = (name: string) => row.querySelector<HTMLElement>(`[data-${name}]`)!;
+  part('name').textContent = group.name;
+  part('name').title = group.name;
+  part('copies').textContent = group.ids.length > 1 ? `×${group.ids.length}` : '';
+  drawSource(part('source'), group);
+  // A saved file doesn't know the project folder
+  (part('source') as HTMLButtonElement).disabled = !isLive();
+  drawHint(part('hint'), group);
+  drawWhy(part('why'), group);
+  part('renders').textContent = String(group.renders);
+  drawBar(part('bar'), group.renders, group.wasted, max);
+  part('wasted').textContent =
+    group.wasted > 0 ? `${group.wasted} (${percent(group.wasted, group.renders)})` : '0';
+  const old = before?.groups.get(group.key);
+  part('renders-before').textContent = old ? `was ${old.renders}` : before ? 'new' : '';
+  part('wasted-before').textContent = old
+    ? `was ${old.wasted} (${percent(old.wasted, old.renders)})`
+    : '';
+  part('now').textContent = group.perSecond.toFixed(1);
+  const copy = row.querySelector<HTMLElement>('[data-action="copy"]')!;
+  copy.title = copyLabel(group);
+  copy.ariaLabel = copyLabel(group);
 }
 
-async function copySource(row: ComponentReport): Promise<void> {
-  const loc = row.sourceLocation;
-  const text = loc?.file ? (loc.line != null ? `${loc.file}:${loc.line}` : loc.file) : row.name;
-  const ok = await copyText(text);
-  if (!ok) showToast('Copy failed');
-  else showToast(loc?.file ? `Copied ${text}` : `Copied "${row.name}" — no source`);
-}
-
-function formatSource(row: ComponentReport): string {
-  const loc = row.sourceLocation;
-  if (!loc?.file) return '—';
-  const file = loc.file.split('/').pop() ?? loc.file;
-  return loc.line != null ? `${file}:${loc.line}` : file;
-}
-
-function formatSourceTitle(row: ComponentReport): string {
-  const loc = row.sourceLocation;
-  if (!loc?.file) return 'Source unavailable';
-  return loc.line != null ? `${loc.file}:${loc.line}` : loc.file;
-}
-
-function sortRows(rows: ComponentReport[], key: SortKey, desc: boolean): ComponentReport[] {
-  const dir = desc ? -1 : 1;
-  return [...rows].sort((a, b) => {
-    if (key === 'source') return (a.sourceLocation?.file ?? '').localeCompare(b.sourceLocation?.file ?? '') * dir;
-    if (key === 'name') return a.name.localeCompare(b.name) * dir;
-    return ((a[key] as number) - (b[key] as number)) * dir;
-  });
-}
-
-function wireTableControls(): void {
-  document.querySelectorAll<HTMLElement>('.report thead th').forEach((th) => {
-    th.addEventListener('click', () => {
-      const key = th.dataset.sort as SortKey | undefined;
-      if (!key) return;
-      if (sortKey === key) sortDesc = !sortDesc;
-      else {
-        sortKey = key;
-        sortDesc = key !== 'name' && key !== 'source';
-      }
-      if (current) renderTable();
+function wireTable(): void {
+  headers.forEach((th) => {
+    th.querySelector('button')!.addEventListener('click', () => {
+      const key = th.dataset.sort as SortKey;
+      sortDesc = sortKey === key ? !sortDesc : key !== 'name';
+      sortKey = key;
+      renderTable();
     });
   });
-  searchInput.addEventListener('input', () => current && renderTable());
-  onlyWasted.addEventListener('change', () => current && renderTable());
+  searchInput.addEventListener('input', renderTable);
+  onlyWasted.addEventListener('change', renderTable);
+  tableBody.addEventListener('click', (e) => {
+    const button = (e.target as HTMLElement).closest<HTMLElement>('[data-action]');
+    const key = button?.closest<HTMLElement>('[data-key]')?.dataset.key;
+    const group = groups.find((g) => g.key === key);
+    if (!button || !group) return;
+    if (button.dataset.action === 'why') toggleWhy(button);
+    else if (button.dataset.action === 'open') void openSource(group);
+    else void copySource(group);
+  });
 }
 
-// --- utils -------------------------------------------------------------------
-function safeHost(url: string): string {
-  try {
-    return new URL(url).host;
-  } catch {
-    return '';
-  }
+async function openSource(group: ComponentGroup): Promise<void> {
+  const settings = await getEditorSettings(hosts.get(tabSelect.value) ?? '');
+  const url = editorUrl(settings, group.source);
+  if (url) openEditor(url);
+  else showToast('Add your project folder first: click the Angular Scan icon, then Options');
 }
 
 async function sendMessage<T>(msg: unknown): Promise<T | null> {
@@ -341,16 +324,4 @@ async function sendMessage<T>(msg: unknown): Promise<T | null> {
   } catch {
     return null;
   }
-}
-
-function showToast(message: string): void {
-  if (!toastEl) {
-    toastEl = document.createElement('div');
-    toastEl.className = 'toast';
-    document.body.appendChild(toastEl);
-  }
-  toastEl.textContent = message;
-  toastEl.classList.add('show');
-  if (toastTimer != null) clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => toastEl?.classList.remove('show'), 1800);
 }

@@ -4,28 +4,22 @@
 
 # angular-scan
 
-Automatically detects and highlights Angular components that are re-rendering — the Angular equivalent of [react-scan](https://github.com/aidenybai/react-scan).
+Shows which Angular components re-render while you use your app, and which of these renders were wasted. It is like [react-scan](https://github.com/aidenybai/react-scan), but for Angular.
 
-- **Yellow flash** — component was checked and its DOM changed (normal re-render)
-- **Red flash** — component was checked but its DOM did **not** change (unnecessary render)
-- **Counter badge** — cumulative render count on each component host element
-- **Toolbar HUD** — draggable floating panel with live stats, runtime toggles, flash-duration slider, reset, and a per-component inspector
+- **Yellow flash**: the DOM or a binding of the component changed, so the render was needed
+- **Red flash**: Angular checked the component but nothing changed, so the render was wasted
+- **Badge**: how many times the component rendered, and how many of them were wasted (`14 | 3 wasted`)
+- **Toolbar**: the percent of wasted renders, and the components that waste the most
 
-Zero overhead in production — the entire library is tree-shaken when `isDevMode()` returns `false`.
-
-Works with both **zone.js** and **zoneless** Angular applications.
+Works with **zone.js** and **zoneless** apps. It does nothing in production, so you can leave it in your app config.
 
 ![angular-scan demo](https://raw.githubusercontent.com/husseinAbdElaziz/angular-scan/main/demo.gif)
 
-👉 **[Live Demo](https://husseinabdelaziz.github.io/angular-scan)**
+**[Live demo](https://husseinabdelaziz.github.io/angular-scan)**
 
----
+## Chrome extension
 
-## Chrome Extension
-
-Prefer zero setup? Install the **[angular-scan Chrome extension](https://chromewebstore.google.com/detail/bgdecfngmafoiopdckbffadnjcfmcdli)** to scan any Angular dev app right from your browser — no code changes or dependencies required.
-
----
+If you don't want to change your code, install the **[angular-scan Chrome extension](https://chromewebstore.google.com/detail/bgdecfngmafoiopdckbffadnjcfmcdli)**. It scans any Angular app that runs in development mode.
 
 ## Installation
 
@@ -33,13 +27,9 @@ Prefer zero setup? Install the **[angular-scan Chrome extension](https://chromew
 npm install angular-scan --save-dev
 ```
 
----
-
 ## Usage
 
-### Provider-based (recommended)
-
-Add `provideAngularScan()` to your application providers:
+### With a provider (recommended)
 
 ```ts
 // app.config.ts
@@ -51,9 +41,9 @@ export const appConfig: ApplicationConfig = {
 };
 ```
 
-### Imperative API
+### With `scan()`
 
-For micro-frontends or apps where you can't modify providers, call `scan()` before `bootstrapApplication`:
+Use it when you can't change the providers, for example in micro-frontends. Call it before `bootstrapApplication`:
 
 ```ts
 // main.ts
@@ -66,92 +56,61 @@ scan();
 bootstrapApplication(AppComponent, appConfig);
 ```
 
-`scan()` returns a teardown function:
+It shows the flashes and the badges, but not the toolbar. To stop it, call the function that it returns:
 
 ```ts
 const stop = scan();
 // later...
-stop(); // removes overlay and stops tracking
+stop(); // stops the scan and removes the overlay
 ```
-
----
 
 ## Options
 
+These are the defaults:
+
 ```ts
 provideAngularScan({
-  enabled: true, // set false to disable entirely (default: true)
-  flashDurationMs: 500, // how long the flash animation lasts in ms (default: 500)
-  showBadges: true, // show render count badges on host elements (default: true)
-  showToolbar: true, // show the floating toolbar HUD (default: true)
+  enabled: true, // false turns everything off
+  flashDurationMs: 500, // how long a flash stays, in ms
+  showBadges: true, // the render counts on the components
+  showToolbar: true, // the floating toolbar
 });
 ```
 
-The same options are accepted by `scan()`.
-
----
-
-## How it works
-
-Angular exposes `window.ng.ɵsetProfiler()` in development mode — the same hook used by Angular DevTools in Chrome. `angular-scan` registers a profiler callback to intercept every change detection cycle:
-
-1. **`ChangeDetectionStart`** — a `MutationObserver` begins recording all DOM mutations
-2. **`ChangeDetectionSyncStart/End`** — gates which `TemplateUpdateStart` events count as real renders (excludes the dev-mode `checkNoChanges` pass)
-3. **`TemplateUpdateStart`** — the exact component instance being checked is captured
-4. **`ChangeDetectionEnd`** — `MutationObserver.takeRecords()` flushes synchronously; each captured instance is mapped to its host element via `ng.getHostElement()`; components whose subtree had DOM mutations are marked as **renders**, the rest as **unnecessary renders**
-
-All Angular signal writes are deferred via `queueMicrotask()` to avoid triggering a new CD cycle from inside the profiler callback.
-
-The canvas overlay (`position: fixed`, full viewport, `pointer-events: none`) uses a `requestAnimationFrame` loop to draw and fade rectangles over component host elements. The toolbar is created via `createComponent()` and attached to `ApplicationRef` outside the normal component tree, so its own renders are excluded from tracking.
-
----
+`scan()` takes the same options, except `showToolbar`.
 
 ## Interpreting the output
 
-| Signal                           | Meaning                                        | Common cause                                                                |
-| -------------------------------- | ---------------------------------------------- | --------------------------------------------------------------------------- |
-| Yellow flash                     | Component re-rendered (DOM changed)            | Normal update — signal/input changed                                        |
-| Red flash                        | Component checked but DOM unchanged            | Parent uses `Default` CD strategy; child is `OnPush` with no changed inputs |
-| High wasted count on a component | It's being checked unnecessarily on every tick | Wrap it in `OnPush`; ensure parent isn't `Default` CD                       |
-| Counter badge turns red          | More unnecessary than necessary renders        | Same as above — component is `OnPush` but still gets walked                 |
+| What you see                          | What it means                                                                             | What to do                                                                                   |
+| ------------------------------------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Yellow flash                          | The DOM or a binding changed                                                              | Nothing, this is a normal update                                                             |
+| Red flash, or the red part of a badge | Angular checked the component, but nothing changed                                        | Make it `OnPush`. If it already is, look for a new input value, an event or `markForCheck()` |
+| `New copy, same data: List.items`     | The input got a new object with the same content, for example from `[items]="getItems()"` | Keep the data in a signal or a `computed()`                                                  |
 
----
+## Toolbar
 
-## Toolbar HUD
+It starts small in the bottom-right corner and shows only the wasted percent (`45% wasted`). Click the arrow to open it, and drag the header to move it.
 
-The floating toolbar mounts in the bottom-right corner and can be dragged anywhere on screen. The panel is clamped inside the viewport on drag, resize, and when expanding sections near a screen edge.
+- **Scanning**: pause or resume, the numbers stay when it is off
+- **Components**: all components, most wasted first. Copies of the same component are in one row (`ProductCard ×24`)
+- **New copy, same data**: the component above this line sends a new array or object with the same content, so the render is wasted. Very big data and class instances are not compared, so they count as needed
+- **Options**: turn the flashes and the render counts on or off, and change the flash length (100 to 2000 ms)
+- **Reset**: start all counts from zero
 
-**Header**
+To hide the toolbar and keep the flashes and badges, use `showToolbar: false`.
 
-| Button | Action                                         |
-| ------ | ---------------------------------------------- |
-| ⏸ / ▶  | Pause or resume scanning                       |
-| ⚙      | Open the settings panel                        |
-| ▲ / ▼  | Expand or collapse the per-component inspector |
+## How it works
 
-The header itself is the drag handle — grab anywhere outside the buttons to move the panel.
+In development mode Angular has a profiler hook, `window.ng.ɵsetProfiler()`. Angular DevTools uses it too. In each change detection, `angular-scan`:
 
-**Stats**
+1. Records the DOM changes with a `MutationObserver`
+2. Saves which components Angular checked, without the extra `checkNoChanges` pass of development mode
+3. Compares the bindings of each component before and after
+4. Counts the render as needed if the component is new, or if its DOM or bindings changed. If not, it is wasted
 
-- **CHECKS** — total components checked since the last reset
-- **WASTED** — total unnecessary renders (turns red when > 0)
-
-**Settings panel** (⚙)
-
-- **Enable scanning** — mirrors the header pause button
-- **Flash overlay** — show/hide the canvas flashes
-- **Render badges** — show/hide the counter badges on host elements
-- **Flash duration** — slider, 100 ms – 2000 ms
-- **↺ Reset stats** — clears all render counts and the inspector list
-
-**Inspector** (▲) lists each tracked component with its name, total render count, and a `nW` wasted suffix. Rows whose most recent render was "unnecessary" are highlighted red.
-
-Pass `showToolbar: false` to disable the HUD entirely while keeping flashes and badges.
-
----
+The flashes and badges are drawn on a canvas over the page, so nothing is added inside your components. The renders of the toolbar itself are not counted.
 
 ## Requirements
 
-- Angular **≥ 20** — tested on **20, 21, and 22**
-- Must be used in **development mode** (`ng serve` / `ng build --configuration development`)
-- The Angular debug APIs (`window.ng`) are only available in dev mode — `angular-scan` is silently disabled otherwise
+- Angular **20, 21 or 22**
+- **Development mode** (`ng serve` or `ng build --configuration development`), because production builds don't have the debug APIs (`window.ng`)

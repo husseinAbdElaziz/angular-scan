@@ -1,6 +1,6 @@
 import type { RenderKind } from './RenderKind';
 
-/** Accumulated stats for a single component across its lifetime. */
+/** The render counts of one component */
 export interface ComponentStats {
   componentName: string;
   hostElement: Element;
@@ -8,4 +8,6 @@ export interface ComponentStats {
   unnecessaryRenders: number;
   lastRenderKind: RenderKind;
   lastRenderTimestamp: number;
+  /** Inputs that got a new copy of the same data, like `ItemList.items` */
+  newCopies: readonly string[];
 }

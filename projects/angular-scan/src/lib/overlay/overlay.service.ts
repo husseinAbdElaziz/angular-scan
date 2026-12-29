@@ -1,60 +1,45 @@
-import { DOCUMENT, Injectable, inject, isDevMode } from '@angular/core';
+import { computed, DOCUMENT, Injectable, inject, isDevMode } from '@angular/core';
+import type { Badge } from '../models/Badge';
 import type { CanvasOverlay } from '../models/CanvasOverlay';
 import type { ComponentStats } from '../models/ComponentStats';
+import { ComponentTracker } from '../services/component-tracker/component-tracker';
 import { ScanConfigService } from '../services/scan-config/scan-config.service';
-import { ANGULAR_SCAN_OPTIONS, WINDOW } from '../tokens';
-import { clearBadges, createOrUpdateBadge, pruneDisconnectedBadges } from './badge';
+import { WINDOW } from '../tokens';
 import { createCanvasOverlay } from './canvas-overlay';
 
 @Injectable({ providedIn: 'root' })
 export class OverlayService {
   private readonly document = inject(DOCUMENT);
   private readonly win = inject(WINDOW);
-  private readonly options = inject(ANGULAR_SCAN_OPTIONS);
   private readonly config = inject(ScanConfigService);
+  private readonly tracker = inject(ComponentTracker);
 
   private canvas: CanvasOverlay | null = null;
-  private readonly badges = new Map<Element, HTMLElement>();
+  private readonly badges = computed<readonly Badge[]>(() =>
+    this.config.showBadges()
+      ? this.tracker.trackedComponents().map((stats) => ({
+          host: stats.hostElement,
+          renders: stats.totalRenders,
+          wasted: stats.unnecessaryRenders,
+        }))
+      : [],
+  );
 
   initialize(): void {
     if (!isDevMode() || !this.win) {
       return;
     }
-    this.canvas = createCanvasOverlay(this.document, this.win);
+    this.canvas = createCanvasOverlay(this.document, this.win, this.badges);
   }
 
   destroy(): void {
     this.canvas?.detach();
     this.canvas = null;
-    clearBadges(this.badges);
-  }
-
-  pruneStaleBadges(): void {
-    pruneDisconnectedBadges(this.badges, this.document);
   }
 
   onComponentChecked(stats: ComponentStats): void {
     if (this.config.showOverlay()) {
       this.canvas?.flash(stats.hostElement, stats.lastRenderKind, this.config.flashDurationMs());
     }
-
-    if (this.config.showBadges()) {
-      const badge = createOrUpdateBadge(
-        this.badges,
-        stats.hostElement,
-        stats.totalRenders,
-        stats.lastRenderKind,
-        this.document,
-        this.win,
-      );
-      badge.title = `${stats.componentName}: ${stats.totalRenders} renders, ${stats.unnecessaryRenders} unnecessary`;
-    } else {
-      this.removeBadge(stats.hostElement);
-    }
-  }
-
-  removeBadge(el: Element): void {
-    this.badges.get(el)?.remove();
-    this.badges.delete(el);
   }
 }

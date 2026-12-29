@@ -31,7 +31,6 @@ import type { AngularScanOptions } from './models/AngularScanOptions';
  * so it can safely be left in your app config.
  */
 export function provideAngularScan(options: AngularScanOptions = {}): EnvironmentProviders {
-  // Return empty providers in production — entire library is tree-shaken
   if (!isDevMode()) {
     return makeEnvironmentProviders([]);
   }

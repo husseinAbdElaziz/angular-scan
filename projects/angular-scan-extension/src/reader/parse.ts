@@ -1,4 +1,5 @@
 import type { ComponentReport, SourceLocation } from '@shared/messages';
+import { isWhyCount } from '@shared/why';
 
 export interface LoadedReport {
   origin: 'file' | 'live';
@@ -7,17 +8,10 @@ export interface LoadedReport {
   rows: ComponentReport[];
 }
 
-export interface ReportSummary {
-  components: number;
-  totalRenders: number;
-  totalWasted: number;
-  wastedPct: number;
-  peakRate: number;
-  withSourcePct: number;
-}
-
-/** Parse a downloaded report file (JSON or CSV) into the common row shape.
- * Mirrors the popup's `exportJson` / `exportCsv` formats. Throws on malformed input. */
+/**
+ * Reads a saved report, JSON or CSV. The formats are in `shared/export.ts`
+ * Throws when the file is not valid
+ */
 export function parseReportFile(name: string, text: string): LoadedReport {
   const trimmed = text.trim();
   const looksJson = /\.json$/i.test(name) || trimmed.startsWith('{') || trimmed.startsWith('[');
@@ -32,7 +26,7 @@ function parseJson(text: string): { rows: ComponentReport[]; generatedAt?: strin
   } catch {
     throw new Error('Not valid JSON.');
   }
-  // Accept either the export envelope { generatedAt, report: [...] } or a bare array.
+  // Our files have { generatedAt, report: [...] }, but a plain array works too
   const envelope = data as { report?: unknown; generatedAt?: unknown };
   const rawRows = Array.isArray(data) ? data : envelope?.report;
   if (!Array.isArray(rawRows)) throw new Error('JSON has no "report" array.');
@@ -48,9 +42,14 @@ function coerceRow(raw: unknown, i: number): ComponentReport {
     name: str(r.name) || 'Unknown',
     renders: num(r.renders),
     wasted: num(r.wasted),
+    // Files from older versions don't have it
+    newCopies: Array.isArray(r.newCopies) ? r.newCopies.map(str) : [],
+    why: Array.isArray(r.why) ? r.why.filter(isWhyCount) : [],
     rps5s: num(r.rps5s),
     rpsPeak: num(r.rpsPeak),
-    sourceLocation: loc?.file ? { file: String(loc.file), ...optLine(loc.line), ...optCol(loc.column) } : null,
+    sourceLocation: loc?.file
+      ? { file: String(loc.file), ...optLine(loc.line), ...optCol(loc.column) }
+      : null,
   };
 }
 
@@ -68,13 +67,14 @@ function parseCsv(text: string): { rows: ComponentReport[]; generatedAt?: string
     rpsPeak: col('rpsPeak'),
     sourceFile: col('sourceFile'),
     sourceLine: col('sourceLine'),
+    newCopies: col('newCopies'),
   };
   if (ci.name === -1) throw new Error('CSV missing a "name" column.');
 
   const rows: ComponentReport[] = [];
   for (let i = 1; i < records.length; i++) {
     const f = records[i];
-    if (f.length === 1 && f[0] === '') continue; // trailing blank line
+    if (f.length === 1 && f[0] === '') continue; // Empty line
     const file = deTab(at(f, ci.sourceFile));
     const line = Number(at(f, ci.sourceLine));
     rows.push({
@@ -82,15 +82,20 @@ function parseCsv(text: string): { rows: ComponentReport[]; generatedAt?: string
       name: deTab(at(f, ci.name)) || 'Unknown',
       renders: num(at(f, ci.renders)),
       wasted: num(at(f, ci.wasted)),
+      newCopies: deTab(at(f, ci.newCopies)).split('; ').filter(Boolean),
+      // Only JSON files have the reasons
+      why: [],
       rps5s: num(at(f, ci.rps5s)),
       rpsPeak: num(at(f, ci.rpsPeak)),
-      sourceLocation: file ? { file, ...(Number.isFinite(line) && line > 0 ? { line } : {}) } : null,
+      sourceLocation: file
+        ? { file, ...(Number.isFinite(line) && line > 0 ? { line } : {}) }
+        : null,
     });
   }
   return { rows };
 }
 
-/** RFC-4180-ish CSV: handles quoted fields with embedded commas, newlines and "" escapes. */
+/** Fields can be in quotes, with commas, new lines and "" inside */
 function parseCsvRecords(text: string): string[][] {
   const records: string[][] = [];
   let field = '';
@@ -133,29 +138,6 @@ function parseCsvRecords(text: string): string[][] {
   return records;
 }
 
-export function summarize(rows: ComponentReport[]): ReportSummary {
-  const components = rows.length;
-  let totalRenders = 0;
-  let totalWasted = 0;
-  let peakRate = 0;
-  let withSource = 0;
-  for (const r of rows) {
-    totalRenders += r.renders;
-    totalWasted += r.wasted;
-    if (r.rpsPeak > peakRate) peakRate = r.rpsPeak;
-    if (r.sourceLocation?.file) withSource++;
-  }
-  return {
-    components,
-    totalRenders,
-    totalWasted,
-    wastedPct: totalRenders > 0 ? Math.round((totalWasted / totalRenders) * 100) : 0,
-    peakRate,
-    withSourcePct: components > 0 ? Math.round((withSource / components) * 100) : 0,
-  };
-}
-
-// --- helpers ---
 function str(v: unknown): string {
   return typeof v === 'string' ? v : v == null ? '' : String(v);
 }
@@ -166,7 +148,7 @@ function num(v: unknown): number {
 function at(arr: string[], i: number): string {
   return i >= 0 && i < arr.length ? arr[i] : '';
 }
-// `exportCsv` prefixes a leading =,+,-,@ with a TAB to neutralize formula injection.
+// `saveCsv` adds a tab before =, +, - and @, so remove it here
 function deTab(v: string): string {
   return v.startsWith('\t') ? v.slice(1) : v;
 }

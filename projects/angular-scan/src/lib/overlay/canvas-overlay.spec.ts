@@ -1,5 +1,6 @@
 import type { BrowserWindow } from '../models/BrowserWindow';
 import { createCanvasOverlay } from './canvas-overlay';
+import { makeFakeContext } from './canvas.fixtures';
 
 function makeMockWin(): BrowserWindow {
   return {
@@ -40,6 +41,14 @@ describe('createCanvasOverlay', () => {
       document.body.querySelector('canvas')?.remove();
     });
 
+    it('uses more pixels on sharp screens', () => {
+      const win = { ...makeMockWin(), devicePixelRatio: 2 } as BrowserWindow;
+      const overlay = createCanvasOverlay(document, win);
+      const canvas = document.body.querySelector('canvas')!;
+      expect([canvas.width, canvas.style.width]).toEqual([1600, '800px']);
+      overlay.detach();
+    });
+
     it('attaches a resize listener', () => {
       const win = makeMockWin();
       createCanvasOverlay(document, win);
@@ -49,13 +58,28 @@ describe('createCanvasOverlay', () => {
   });
 
   describe('flash', () => {
-    it('is a no-op for zero-size elements (does not throw)', () => {
+    it('draws one flash per element, and none for elements without a size', () => {
+      const { ctx } = makeFakeContext();
+      const fill = vi.spyOn(ctx, 'fill');
+      const getContext = vi
+        .spyOn(HTMLCanvasElement.prototype, 'getContext')
+        .mockReturnValue(ctx as unknown as null);
       const win = makeMockWin();
       const overlay = createCanvasOverlay(document, win);
-      const el = document.createElement('div');
-      // getBoundingClientRect returns all-zeros by default in jsdom
-      expect(() => overlay.flash(el, 'render', 500)).not.toThrow();
-      document.body.querySelector('canvas')?.remove();
+      const box = { left: 0, top: 0, width: 10, height: 10 } as DOMRect;
+      const [a, b] = [document.createElement('div'), document.createElement('div')];
+      a.getBoundingClientRect = b.getBoundingClientRect = () => box;
+
+      for (let i = 0; i < 5; i++) overlay.flash(a, 'render', 500);
+      overlay.flash(b, 'render', 500);
+      // In jsdom an element has no size by default
+      overlay.flash(document.createElement('div'), 'render', 500);
+      const drawFrame = vi.mocked(win.requestAnimationFrame).mock.calls[0][0];
+      drawFrame(0);
+
+      expect(fill).toHaveBeenCalledTimes(2);
+      overlay.detach();
+      getContext.mockRestore();
     });
   });
 

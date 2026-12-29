@@ -1,12 +1,10 @@
 import type { TickProfilerOptions } from '../../models/TickProfilerOptions';
 import { PROFILER_EVENTS as PE } from '../../models/ProfilerEvents';
+import { createBindingTracker } from '../binding-tracker/binding-tracker';
 import { buildMutatedHosts } from '../build-mutated-hosts/build-mutated-hosts';
 import { collectTickUpdates } from '../collect-tick-updates/collect-tick-updates';
 
-/**
- * Wires up the Angular profiler + MutationObserver to track per-tick render updates.
- * Returns a teardown function that removes the profiler and disconnects the observer.
- */
+/** Tells `onUpdates` what Angular checked in each tick. Returns a function that stops it */
 export function createTickProfiler({
   ng,
   body,
@@ -17,6 +15,7 @@ export function createTickProfiler({
   let inSyncPhase = false;
   const mutatedNodes = new Set<Node>();
   const tickInstances = new Set<object>();
+  const bindings = createBindingTracker(ng);
 
   const observer = new MutationObserver((records) => {
     for (const r of records) {
@@ -35,6 +34,7 @@ export function createTickProfiler({
         inTick = true;
         mutatedNodes.clear();
         tickInstances.clear();
+        bindings.clear();
         observer.observe(body, {
           subtree: true, childList: true, attributes: true, characterData: true,
         });
@@ -48,9 +48,16 @@ export function createTickProfiler({
         inSyncPhase = false;
         break;
 
+      case PE.TemplateCreateStart:
+        if (instance && shouldTrack(instance)) {
+          bindings.created(instance);
+        }
+        break;
+
       case PE.TemplateUpdateStart:
         if (inSyncPhase && instance && shouldTrack(instance)) {
           tickInstances.add(instance);
+          bindings.beforeUpdate(instance);
         }
         break;
 
@@ -70,7 +77,7 @@ export function createTickProfiler({
         observer.disconnect();
 
         const mutatedHosts = buildMutatedHosts(mutatedNodes, body, ng);
-        onUpdates(collectTickUpdates(tickInstances, mutatedHosts, ng));
+        onUpdates(collectTickUpdates(tickInstances, mutatedHosts, ng, bindings.check));
         break;
       }
     }

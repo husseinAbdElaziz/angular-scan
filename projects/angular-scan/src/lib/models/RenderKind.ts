@@ -1,2 +1,2 @@
-/** Whether a render was meaningful (DOM changed) or wasted (DOM unchanged). */
+/** `render`: the DOM or a binding changed. `unnecessary`: nothing changed, so it was wasted */
 export type RenderKind = 'render' | 'unnecessary';
