@@ -2,7 +2,7 @@
 
 Chrome / Edge MV3 extension that activates [`angular-scan`](../../README.md) on any Angular dev-mode page **without modifying the host app**.
 
-> Status: **v0.1.0 — experimental**.
+> Status: **v0.1.1 — experimental**.
 
 ---
 

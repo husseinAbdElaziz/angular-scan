@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.3.1] - 2026-12-29
+
+### Fixed
+
+- Fixed the `element.getBoundingClientRect is not a function` error when `@if (...; as x)` holds a directive on an `<ng-template>`, it also lost the other updates of that render ([#13](https://github.com/husseinAbdElaziz/angular-scan/pull/13), thanks to [@cesco69](https://github.com/cesco69))
+
 ## [1.3.0] - 2026-12-18
 
 ### Changed
