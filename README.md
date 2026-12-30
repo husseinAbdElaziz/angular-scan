@@ -74,6 +74,7 @@ provideAngularScan({
   flashDurationMs: 500, // how long a flash stays, in ms
   showBadges: true, // the render counts on the components
   showToolbar: true, // the floating toolbar
+  mcp: false, // true connects to angular-scan-mcp, see AI agents
 });
 ```
 
@@ -98,6 +99,99 @@ It starts small in the bottom-right corner and shows only the wasted percent (`4
 - **Reset**: start all counts from zero
 
 To hide the toolbar and keep the flashes and badges, use `showToolbar: false`.
+
+## AI agents
+
+An AI agent can read the same numbers and fix the wasted renders in your code. It needs [chrome-devtools-mcp](https://github.com/ChromeDevTools/chrome-devtools-mcp), started with one extra flag:
+
+```json
+{
+  "mcpServers": {
+    "chrome-devtools": {
+      "command": "npx",
+      "args": ["-y", "chrome-devtools-mcp@latest", "--categoryExperimentalThirdParty=true"]
+    }
+  }
+}
+```
+
+When your app is open in that browser, the agent has two more tools:
+
+- `angular_scan:get_report`: the components that rendered, most wasted first. It returns 20 components, or the number in `limit`
+- `angular_scan:reset`: starts all counts from zero, so the agent can measure one action
+
+For example, ask it: "Reset angular-scan, click the + button 3 times, then fix the components with wasted renders". It gets a report like this:
+
+```json
+{
+  "source": "lib",
+  "renders": 6,
+  "wasted": 3,
+  "ms": 0.8,
+  "wastedMs": 0.3,
+  "runs": 3,
+  "triggers": [
+    { "name": "click on <button> in CounterComponent", "runs": 3, "ms": 0.8, "renders": 6, "wasted": 3 }
+  ],
+  "components": [
+    {
+      "name": "App",
+      "selector": "app-root",
+      "onPush": false,
+      "parents": [],
+      "copies": 1,
+      "renders": 3,
+      "wasted": 3,
+      "ms": 0.3,
+      "wastedMs": 0.3,
+      "newCopies": [],
+      "why": [{ "kind": "not-on-push", "count": 3 }]
+    },
+    {
+      "name": "CounterComponent",
+      "selector": "demo-counter",
+      "onPush": false,
+      "parents": ["App"],
+      "copies": 1,
+      "renders": 3,
+      "wasted": 0,
+      "ms": 0.5,
+      "wastedMs": 0,
+      "newCopies": [],
+      "why": [{ "kind": "field", "name": "count", "count": 3 }]
+    }
+  ],
+  "moreComponents": 0
+}
+```
+
+| Field | What it says |
+| --- | --- |
+| `renders`, `wasted` | The totals of all runs, also for components that left the page |
+| `runs`, `ms` | How many times Angular ran change detection, and the time of all runs together |
+| `triggers` | What started the runs: a listener in a template, or `unknown` for a timer, an HTTP answer or other code |
+| `selector`, `parents` | How templates use the component, and which components have it in their template |
+| `onPush` | `false` means Angular checks it in every run |
+| `ms`, `wastedMs` of a component | The time Angular spent on it without its child components, and the part that the wasted renders took |
+| `newCopies` | Inputs that got a new object with the same content, like `ItemList.items` |
+| `why` | Why it rendered, with a count per reason |
+| `paused` | `true` when you stopped a recording in the extension. The counts stay, and a reset does nothing until you press **Back to live** |
+
+Chrome rounds its clock to 0.1 ms, so the time of a small component is rough.
+
+The flag is experimental in chrome-devtools-mcp. Without it, the agent can run `window.__ANGULAR_SCAN__.getReport()` and `window.__ANGULAR_SCAN__.reset()` in the page.
+
+If the [Chrome extension](#chrome-extension) scans the same page, it answers, and the report also has the source file of each component.
+
+### With our own MCP server
+
+[angular-scan-mcp](https://www.npmjs.com/package/angular-scan-mcp) gives the agent the same two tools without chrome-devtools-mcp, in any browser.
+
+1. Add it to your MCP client: `npx -y angular-scan-mcp`
+2. Turn on the option: `provideAngularScan({ mcp: true })` or `scan({ mcp: true })`
+3. Open your app in development mode
+
+The page then connects to the server on your own computer (`127.0.0.1:9719`). The server only accepts pages from localhost, and it can only ask for the report or a reset.
 
 ## How it works
 

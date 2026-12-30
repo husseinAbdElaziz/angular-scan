@@ -11,13 +11,18 @@ export type PageInbound =
   | { ns: typeof NS; dir: 'in'; cmd: 'reset'; id: string }
   | { ns: typeof NS; dir: 'in'; cmd: 'pause'; paused: boolean; id: string }
   | { ns: typeof NS; dir: 'in'; cmd: 'getReport'; id: string }
-  | { ns: typeof NS; dir: 'in'; cmd: 'highlight'; componentIds: string[]; id: string };
+  | { ns: typeof NS; dir: 'in'; cmd: 'highlight'; componentIds: string[]; id: string }
+  | { ns: typeof NS; dir: 'in'; cmd: 'mcpAllowed'; id: string }
+  /** The user just allowed this site, so connect to the MCP server now */
+  | { ns: typeof NS; dir: 'in'; cmd: 'mcpConnect'; id: string };
 
 export type PageOutbound =
   | { ns: typeof NS; dir: 'out'; cmd: 'detected'; payload: DetectionState }
   | { ns: typeof NS; dir: 'out'; cmd: 'tick'; payload: TickSummary }
   | { ns: typeof NS; dir: 'out'; cmd: 'report'; payload: ComponentReport[]; fps: Fps; id: string }
-  | { ns: typeof NS; dir: 'out'; cmd: 'ack'; id: string };
+  | { ns: typeof NS; dir: 'out'; cmd: 'ack'; id: string }
+  /** A site that is not local asks the extension to tell the MCP server that the user allowed it */
+  | { ns: typeof NS; dir: 'out'; cmd: 'mcpAllow'; id: string };
 
 export interface SourceLocation {
   file?: string;
@@ -68,7 +73,11 @@ export type BgInbound =
   | { type: 'reset' }
   | { type: 'record'; action: 'start' | 'stop' | 'close' }
   | { type: 'detected'; state: DetectionState }
-  | { type: 'tick'; summary: TickSummary };
+  | { type: 'tick'; summary: TickSummary }
+  | { type: 'mcpAllow' }
+  | { type: 'mcpConnect' }
+  | { type: 'mcpStatus' }
+  | { type: 'mcpFolder'; host: string; file: string };
 
 /** `on` counts from zero. `stopped` keeps the numbers of the recording on the screen */
 export type Recording = 'on' | 'stopped';

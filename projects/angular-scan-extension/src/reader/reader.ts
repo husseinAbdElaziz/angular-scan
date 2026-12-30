@@ -1,4 +1,4 @@
-import { editorUrl, getEditorSettings, openEditor } from '@shared/editor';
+import { editorUrl, getEditorSettings, isEditorLink, openEditor, withFolder } from '@shared/editor';
 import { saveCsv, saveJson } from '@shared/export';
 import type { Fps, ReportResponse, ScanTabInfo, ScanTabsResponse } from '@shared/messages';
 import {
@@ -312,10 +312,13 @@ function wireTable(): void {
 }
 
 async function openSource(group: ComponentGroup): Promise<void> {
-  const settings = await getEditorSettings(hosts.get(tabSelect.value) ?? '');
+  const host = hosts.get(tabSelect.value) ?? '';
+  const settings = await withFolder(host, await getEditorSettings(host), group.source);
   const url = editorUrl(settings, group.source);
   if (url) openEditor(url);
-  else showToast('Add your project folder first: click the Angular Scan icon, then Options');
+  else if (settings.editor === 'custom' && !isEditorLink(settings.customUrl ?? '')) {
+    showToast('Add the link of your editor first: click the Angular Scan icon, then Settings');
+  } else showToast('Add your project folder first: click the Angular Scan icon, then Settings');
 }
 
 async function sendMessage<T>(msg: unknown): Promise<T | null> {

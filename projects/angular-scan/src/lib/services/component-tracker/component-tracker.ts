@@ -1,6 +1,7 @@
 import { Injectable, signal } from '@angular/core';
 import type { ComponentStats } from '../../models/ComponentStats';
 import type { RenderKind } from '../../models/RenderKind';
+import { addReasons, type Why } from '../../utils/why-tracker/why-tracker';
 
 @Injectable({ providedIn: 'root' })
 export class ComponentTracker {
@@ -18,6 +19,8 @@ export class ComponentTracker {
     hostElement: Element,
     kind: RenderKind,
     newCopies: readonly string[] = [],
+    ms = 0,
+    why: readonly Why[] = [],
   ): ComponentStats {
     const DEFAULT = {
       componentName: instance.constructor.name,
@@ -27,6 +30,9 @@ export class ComponentTracker {
       lastRenderKind: kind,
       lastRenderTimestamp: 0,
       newCopies: [],
+      ms: 0,
+      wastedMs: 0,
+      why: [],
     };
     const prev = this.byInstance.get(instance) ?? DEFAULT;
 
@@ -38,6 +44,9 @@ export class ComponentTracker {
       lastRenderKind: kind,
       lastRenderTimestamp: Date.now(),
       newCopies: [...new Set([...prev.newCopies, ...newCopies])],
+      ms: prev.ms + ms,
+      wastedMs: prev.wastedMs + (isUnnecessary ? ms : 0),
+      why: addReasons(prev.why, why.map((reason) => ({ ...reason, count: 1 }))),
     };
 
     this.byInstance.set(instance, next);

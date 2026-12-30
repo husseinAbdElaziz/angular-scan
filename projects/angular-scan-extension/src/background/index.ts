@@ -1,3 +1,4 @@
+import { allowOnMcpServer, canReachMcpServer, findFolderOnMcpServer } from './mcp-allow';
 import type {
   BgInbound,
   BgTabStateResponse,
@@ -52,6 +53,19 @@ chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
 });
 
 chrome.runtime.onMessage.addListener((rawMsg, sender, sendResponse) => {
+  if ((rawMsg as BgInbound | undefined)?.type === 'mcpAllow') {
+    void allowFromPage(sender).then((ok) => sendResponse({ ok }));
+    return true;
+  }
+  if ((rawMsg as BgInbound | undefined)?.type === 'mcpStatus') {
+    void canReachMcpServer().then((ok) => sendResponse({ ok }));
+    return true;
+  }
+  if ((rawMsg as BgInbound | undefined)?.type === 'mcpFolder') {
+    const { host, file } = rawMsg as Extract<BgInbound, { type: 'mcpFolder' }>;
+    void folderFromMcp(host, file).then((folder) => sendResponse({ folder }));
+    return true;
+  }
   const tabId = sender.tab?.id;
   // The report page is ours, but it opens in a tab, so it has a tab id too
   const isOurPage = sender.url?.startsWith(chrome.runtime.getURL(''));
@@ -62,6 +76,20 @@ chrome.runtime.onMessage.addListener((rawMsg, sender, sendResponse) => {
   void handleTabMessage(tabId, sender.frameId ?? 0, rawMsg as BgInbound, sendResponse);
   return true;
 });
+
+/** Any script on the page can ask this, so only when the user turned on the MCP connection for its tab */
+async function allowFromPage(sender: chrome.runtime.MessageSender): Promise<boolean> {
+  await hydrate();
+  if (sender.tab?.id == null || !getTab(sender.tab.id).options.mcp) return false;
+  // Chrome tells us the site of the sender, the page can't choose it
+  return allowOnMcpServer(sender.origin ?? '');
+}
+
+/** When MCP is off for this site, we don't talk to the server */
+async function folderFromMcp(host: string, file: string): Promise<string | null> {
+  if (!(await getOriginOptions(host)).mcp) return null;
+  return findFolderOnMcpServer(file);
+}
 
 async function handleTabMessage(
   tabId: number,
@@ -191,6 +219,11 @@ async function handlePopupMessage(
     }
     case 'record': {
       await record(tabId, payload.action);
+      sendResponse({ ok: true });
+      return;
+    }
+    case 'mcpConnect': {
+      await sendToPage(tabId, { ns: NS, dir: 'in', cmd: 'mcpConnect', id: cryptoId() });
       sendResponse({ ok: true });
       return;
     }

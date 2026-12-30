@@ -53,6 +53,31 @@ h2 .muted {
   padding: 32px 40px 36px;
   text-align: center;
 }
+.notice {
+  margin: 10px 16px 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--needed);
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 13px;
+}
+.notice p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.notice .button {
+  margin-top: 8px;
+}
+.notice__help {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.notice a {
+  margin-top: 8px;
+  color: inherit;
+}
 .message h2 {
   font-size: 16px;
 }
@@ -96,11 +121,6 @@ h2 .muted {
   overflow-y: auto;
   list-style: none;
 }
-/* Chrome cuts a popup at 600px, so make room for the options */
-body:not(.panel):has(.options[open]) .list {
-  display: none;
-}
-
 .row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 116px auto;
@@ -142,18 +162,47 @@ body:not(.panel):has(.options[open]) .list {
   display: flex;
 }
 
-.options {
-  border-top: 1px solid var(--line);
-  padding: 0 16px;
-}
-.options summary {
-  padding: 10px 0;
-  font-weight: 600;
-  cursor: pointer;
-}
-.options > p {
-  padding: 6px 0 12px;
+.settings {
+  padding: 8px 16px 4px;
   font-size: 12px;
+}
+.settings__top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 6px -6px;
+}
+.settings__top h2 {
+  font-size: 14px;
+}
+/* It gets the focus so a screen reader says where we are, but it is not a control */
+.settings__top h2:focus {
+  outline: none;
+}
+.settings__group {
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+.settings__group h3 {
+  margin: 0 0 2px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+.settings__info {
+  flex: 1;
+  margin: 0;
+  text-align: right;
+}
+/* Settings that belong to the option above them */
+.option-sub {
+  margin: 0 0 4px 7px;
+  padding-left: 15px;
+  border-left: 2px solid var(--line);
+}
+.option-sub p {
+  margin: 0;
 }
 .option {
   display: flex;

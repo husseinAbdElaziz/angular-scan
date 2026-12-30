@@ -3,26 +3,30 @@ import {
   type BindingTracker,
 } from '../../../angular-scan/src/lib/utils/binding-tracker/binding-tracker';
 import { createWhyTracker } from '../../../angular-scan/src/lib/utils/why-tracker/why-tracker';
+import {
+  connectAgentBridge,
+  isLocalOrigin,
+} from '../../../angular-scan/src/lib/utils/agent-bridge/agent-bridge';
+import {
+  registerAgentTools,
+  toScanReport,
+} from '../../../angular-scan/src/lib/utils/agent-tools/agent-tools';
+import type { ScanReport } from '../../../angular-scan/src/lib/models/ScanReport';
+import { PROFILER_EVENTS as PE } from '../../../angular-scan/src/lib/models/ProfilerEvents';
+import { readComponentFacts } from '../../../angular-scan/src/lib/utils/component-facts/component-facts';
+import { createRenderTimer } from '../../../angular-scan/src/lib/utils/render-timer/render-timer';
+import { createRunLog } from '../../../angular-scan/src/lib/utils/run-log/run-log';
 import type { ComponentReport, Fps, PageOutbound } from '@shared/messages';
 import { NS } from '@shared/messages';
+import { groupComponents } from '@shared/group';
 import { getNgDebugApi, type NgDebugApi } from '@shared/detection';
 import type { ScanOptions, TickSummary } from '@shared/settings';
 import { FpsMeter } from './fps-meter';
+import { askExtensionToAllow } from './mcp-allow';
 import { Overlay } from './overlay';
 import { resolveSourceLocation } from './source-location';
 import { refreshSourceMapIndex, resolveFromSourceMap } from './source-map-resolver';
 import { Tracker, type ComponentEntry } from './tracker';
-
-// Event ids of the Angular profiler, the same ones that Angular DevTools uses
-// Source: angular/packages/core/primitives/devtools/src/profiler_types.ts
-const PE = {
-  TemplateCreateStart: 0,
-  TemplateUpdateStart: 2,
-  ChangeDetectionStart: 12,
-  ChangeDetectionEnd: 13,
-  ChangeDetectionSyncStart: 14,
-  ChangeDetectionSyncEnd: 15,
-} as const;
 
 const RPS_WINDOW_MS = 5000;
 const PEAK_WINDOW_MS = 1000;
@@ -38,11 +42,14 @@ export class Scanner {
   private tickInstances = new Set<object>();
   private bindings: BindingTracker | null = null;
   private readonly why = createWhyTracker();
+  private readonly timer = createRenderTimer();
+  private readonly runs = createRunLog();
   private paused = false;
-  private tickStartedAt = 0;
   private inTick = false;
   private inSync = false;
   private removeProfiler: (() => void) | null = null;
+  private removeAgentTools: (() => void) | null = null;
+  private closeAgentBridge: (() => void) | null = null;
   private ng: NgDebugApi | null = null;
   private tickId = 0;
   private options: ScanOptions;
@@ -71,6 +78,8 @@ export class Scanner {
       }
     });
     this.removeProfiler = ng.ɵsetProfiler(this.profilerCallback);
+    this.removeAgentTools = registerAgentTools(window, this.agentApi);
+    this.connectBridge();
     // Some builds don't say in which file a component is, so we read the source maps too
     refreshSourceMapIndex(true);
     this.seedExisting(ng);
@@ -98,6 +107,10 @@ export class Scanner {
   stop(): void {
     this.removeProfiler?.();
     this.removeProfiler = null;
+    this.removeAgentTools?.();
+    this.removeAgentTools = null;
+    this.closeAgentBridge?.();
+    this.closeAgentBridge = null;
     this.observer?.disconnect();
     this.observer = null;
     this.mutatedNodes.clear();
@@ -110,8 +123,9 @@ export class Scanner {
   }
 
   setOptions(patch: Partial<ScanOptions>): void {
-    const wasEnabled = this.options.enabled;
-    this.options = { ...this.options, ...patch };
+    const before = this.options;
+    const wasEnabled = before.enabled;
+    this.options = { ...before, ...patch };
     if (patch.flashDurationMs != null) this.overlay.setDuration(patch.flashDurationMs);
     if (patch.showOverlay != null)
       this.overlay.setFlashEnabled(patch.showOverlay && !!this.removeProfiler);
@@ -119,14 +133,26 @@ export class Scanner {
       this.overlay.setBadgesEnabled(patch.showBadges && !!this.removeProfiler);
     if (patch.showHeatmap != null)
       this.overlay.setHeatmapEnabled(patch.showHeatmap && !!this.removeProfiler);
+    // The extension sends all options every time, so look at what really changed
+    // A new connection for nothing would lose the question an agent just asked
+    if (this.options.mcp !== before.mcp || this.options.mcpPort !== before.mcpPort)
+      this.reconnectMcp();
     if (patch.enabled != null && patch.enabled !== wasEnabled) {
       if (patch.enabled) this.start();
       else this.stop();
     }
   }
 
+  /** Connects now, the next try by itself can be 30 seconds away */
+  reconnectMcp(): void {
+    if (!this.removeProfiler) return;
+    this.closeAgentBridge?.();
+    this.connectBridge();
+  }
+
   reset(): void {
     this.tracker.reset();
+    this.runs.reset();
     this.fpsMeter.reset();
   }
 
@@ -166,6 +192,55 @@ export class Scanner {
     }));
   }
 
+  private readonly agentApi = {
+    getReport: (): ScanReport => this.agentReport(),
+    // A stopped recording belongs to the user, an agent must not empty it
+    reset: (): void => {
+      if (!this.paused) this.reset();
+    },
+  };
+
+  private connectBridge(): void {
+    // A site that is not local gets in only after the extension tells the server that the user allowed it
+    const beforeConnect = isLocalOrigin(window.location.origin) ? undefined : askExtensionToAllow;
+    this.closeAgentBridge = connectAgentBridge(
+      window,
+      this.agentApi,
+      this.options.mcp && { port: this.options.mcpPort },
+      beforeConnect,
+    );
+  }
+
+  /** The report for AI agents: one row per component, most wasted first */
+  private agentReport(): ScanReport {
+    const ng = this.ng;
+    const components = groupComponents(this.report())
+      // After a reset the list still has the components that did not render since
+      .filter((group) => group.renders > 0)
+      .sort((a, b) => b.wasted - a.wasted || b.renders - a.renders)
+      .map((group) => {
+        const copies = group.ids
+          .map((id) => this.tracker.byIdLookup(id))
+          .filter((entry) => entry !== undefined);
+        const hosts = copies.map((entry) => entry.host);
+        return {
+          name: group.name,
+          copies: group.ids.length,
+          renders: group.renders,
+          wasted: group.wasted,
+          ms: copies.reduce((sum, entry) => sum + entry.ms, 0),
+          wastedMs: copies.reduce((sum, entry) => sum + entry.wastedMs, 0),
+          newCopies: group.newCopies,
+          why: group.why,
+          ...(ng ? readComponentFacts(ng, hosts) : { parents: [] }),
+          source: group.source,
+        };
+      });
+    const report = toScanReport('extension', components, this.runs.read());
+    // Nothing is counted while paused, so the agent must know
+    return this.paused ? { ...report, paused: true } : report;
+  }
+
   highlight(componentIds: string[]): void {
     const entries = componentIds
       .map((id) => this.tracker.byIdLookup(id))
@@ -174,7 +249,7 @@ export class Scanner {
     for (const entry of entries) this.overlay.pulse(entry, HIGHLIGHT_DURATION_MS);
   }
 
-  private profilerCallback = (event: number, instance: object | null): void => {
+  private profilerCallback = (event: number, instance: object | null, context?: unknown): void => {
     const ng = this.ng;
     const observer = this.observer;
     if (!ng || !observer) return;
@@ -192,11 +267,23 @@ export class Scanner {
           attributes: true,
           characterData: true,
         });
-        this.tickStartedAt = performance.now();
+        this.timer.runStart();
         return;
       }
+      case PE.OutputStart:
+        // A listener inside a run did not start that run
+        if (!this.inTick && !this.paused) this.runs.listener(context);
+        return;
+      // Angular checks everything a second time in dev mode. Only the first time counts
+      case PE.ComponentStart:
+        if (this.inSync) this.timer.start();
+        return;
+      case PE.ComponentEnd:
+        if (this.inSync) this.timer.end(instance);
+        return;
       case PE.ChangeDetectionSyncStart:
-        this.inSync = true;
+        // Not while paused, or the components checked in that time would stay in memory
+        this.inSync = this.inTick;
         return;
       case PE.ChangeDetectionSyncEnd:
         this.inSync = false;
@@ -207,13 +294,13 @@ export class Scanner {
       case PE.TemplateUpdateStart:
         if (this.inSync && instance) {
           this.tickInstances.add(instance);
-          this.bindings?.beforeUpdate(instance);
+          this.timer.skip(() => this.bindings?.beforeUpdate(instance));
         }
         return;
       case PE.ChangeDetectionEnd: {
         if (!this.inTick) return;
         // Stop the clock first, so our own work below is not counted
-        const durationMs = performance.now() - this.tickStartedAt;
+        const durationMs = this.timer.runEnd();
         this.inTick = false;
         this.inSync = false;
         const pending = observer.takeRecords();
@@ -238,6 +325,7 @@ export class Scanner {
     const mutatedHosts = buildMutatedHosts(this.mutatedNodes, document.body, ng);
     let rendered = 0;
     let unnecessary = 0;
+    let wastedMs = 0;
     let checked = 0;
     for (const instance of this.tickInstances) {
       let host: Element | null = null;
@@ -253,7 +341,9 @@ export class Scanner {
       const name = componentName(instance);
       const sourceLocation = resolveSourceLocation(instance, ng);
       const entry = this.tracker.ensure(instance, host, name, sourceLocation);
+      const ms = this.timer.msOf(instance);
       entry.renders++;
+      entry.ms += ms;
       this.tracker.recordRender(entry, now);
       const { didWork: isRender, newCopies } = this.bindings.check(instance, host, mutatedHosts);
       newCopies.forEach((input) => entry.newCopies.add(input));
@@ -263,7 +353,9 @@ export class Scanner {
         rendered++;
       } else {
         unnecessary++;
+        wastedMs += ms;
         entry.wasted++;
+        entry.wastedMs += ms;
       }
       this.overlay.flash(entry, isRender ? 'render' : 'wasted');
       if (this.options.log) {
@@ -271,6 +363,7 @@ export class Scanner {
         console.log('[angular-scan]', name, entry.renders, isRender ? 'render' : 'wasted');
       }
     }
+    this.runs.add({ ms: durationMs, renders: checked, wasted: unnecessary, wastedMs });
     this.tickId++;
     if (this.tickId % PRUNE_EVERY_TICKS === 0) this.tracker.prune();
     const summary: TickSummary = {

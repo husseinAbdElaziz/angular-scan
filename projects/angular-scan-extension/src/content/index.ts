@@ -1,5 +1,8 @@
 import type { BgInbound, PageInbound, PageOutbound } from '@shared/messages';
 import { NS, isPageOutbound } from '@shared/messages';
+import { findProjectFolder } from './project-folder';
+
+let lookedForFolder = false;
 
 relayPageToBackground();
 relayBackgroundToPage();
@@ -18,6 +21,11 @@ function routeToBackground(msg: PageOutbound): void {
   switch (msg.cmd) {
     case 'detected':
       void send({ type: 'detected', state: msg.payload });
+      // Angular is loaded now, so its files are in the list of the page
+      if (msg.payload.mode === 'yes' && !lookedForFolder) {
+        lookedForFolder = true;
+        void findProjectFolder().catch(() => undefined);
+      }
       return;
     case 'tick':
       void send({ type: 'tick', summary: msg.payload });
@@ -25,6 +33,13 @@ function routeToBackground(msg: PageOutbound): void {
     case 'report':
       void send({ type: 'reportResult', id: msg.id, report: msg.payload, fps: msg.fps });
       return;
+    case 'mcpAllow': {
+      const answer: PageInbound = { ns: NS, dir: 'in', cmd: 'mcpAllowed', id: msg.id };
+      void send({ type: 'mcpAllow' }).then(() =>
+        window.postMessage(answer, window.location.origin),
+      );
+      return;
+    }
     default:
       return;
   }

@@ -10,6 +10,7 @@ import {
 } from '@angular/core';
 import { ComponentTracker } from '../services/component-tracker/component-tracker';
 import { ScanConfigService } from '../services/scan-config/scan-config.service';
+import { ScannerService } from '../services/scanner/scanner.service';
 import { clampFloatingPanelToViewport } from '../utils/floating-panel-clamp/floating-panel-clamp';
 import { FloatingPanelDrag } from '../utils/floating-panel-drag/floating-panel-drag';
 import {
@@ -42,6 +43,7 @@ export class ToolbarComponent {
 
   private readonly tracker = inject(ComponentTracker);
   private readonly config = inject(ScanConfigService);
+  private readonly scanner = inject(ScannerService);
 
   protected readonly enabled = this.config.enabled;
   protected readonly flashDurationMs = this.config.flashDurationMs;
@@ -78,7 +80,7 @@ export class ToolbarComponent {
     'toggle-open': () => this.open.update((value) => !value),
     'toggle-settings': () => this.togglePanel('settings'),
     'toggle-expanded': () => this.togglePanel('expanded'),
-    'reset-stats': () => this.tracker.reset(),
+    'reset-stats': () => this.scanner.reset(),
   };
 
   constructor() {

@@ -93,13 +93,18 @@ function init(): void {
         ack(msg.id);
         return;
       }
+      case 'mcpConnect': {
+        scanner?.reconnectMcp();
+        ack(msg.id);
+        return;
+      }
       default:
         return;
     }
   };
 
   window.__angularScanBridge = {
-    version: '0.2.0',
+    version: '0.3.0',
     stop: () => {
       scanner?.stop();
       scanner = null;

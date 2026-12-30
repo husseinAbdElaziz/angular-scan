@@ -16,6 +16,9 @@ import { OverlayService } from '../../overlay/overlay.service';
 import { ScanConfigService } from '../scan-config/scan-config.service';
 import { ANGULAR_SCAN_OPTIONS, WINDOW } from '../../tokens';
 import { createTickProfiler } from '../../utils/create-tick-profiler/create-tick-profiler';
+import { connectAgentBridge } from '../../utils/agent-bridge/agent-bridge';
+import { registerAgentTools, toLibReport } from '../../utils/agent-tools/agent-tools';
+import { createRunLog } from '../../utils/run-log/run-log';
 
 @Injectable({ providedIn: 'root' })
 export class ScannerService implements OnDestroy {
@@ -26,8 +29,11 @@ export class ScannerService implements OnDestroy {
   private readonly document = inject(DOCUMENT);
   private readonly injector = inject(Injector);
   private readonly config = inject(ScanConfigService);
+  private readonly runs = createRunLog();
 
   private teardownProfiler: (() => void) | null = null;
+  private removeAgentTools: (() => void) | null = null;
+  private closeAgentBridge: (() => void) | null = null;
   private afterRenderRef: AfterRenderRef | null = null;
   private pendingFlush: PendingUpdate[] = [];
   private toolbarInstance: object | null = null;
@@ -57,7 +63,19 @@ export class ScannerService implements OnDestroy {
       shouldTrack: (instance) =>
         this.config.enabled() && instance !== this.toolbarInstance,
       onUpdates: (updates) => this.pendingFlush.push(...updates),
+      runs: this.runs,
     });
+
+    const agentApi = {
+      getReport: () => {
+        // The updates of the last run still wait for the next one
+        this.flushPendingUpdates();
+        return toLibReport(ng, this.tracker.trackedComponents(), this.runs.read());
+      },
+      reset: () => this.reset(),
+    };
+    this.removeAgentTools = registerAgentTools(this.win, agentApi);
+    this.closeAgentBridge = connectAgentBridge(this.win, agentApi, this.options.mcp);
   }
 
   setToolbar(instance: object, hostElement: HTMLElement): void {
@@ -65,15 +83,22 @@ export class ScannerService implements OnDestroy {
     this.toolbarHost = hostElement;
   }
 
+  reset(): void {
+    // Or the next run would bring the old renders back
+    this.pendingFlush = [];
+    this.tracker.reset();
+    this.runs.reset();
+  }
+
   private flushPendingUpdates(): void {
     const updates = this.pendingFlush.splice(0);
     if (updates.length === 0) return;
 
-    for (const { instance, hostElement, kind, newCopies } of updates) {
+    for (const { instance, hostElement, kind, newCopies, ms, why } of updates) {
       if (this.isToolbarHost(hostElement)) {
         continue;
       }
-      const stats = this.tracker.recordRender(instance, hostElement, kind, newCopies);
+      const stats = this.tracker.recordRender(instance, hostElement, kind, newCopies, ms, why);
       this.overlay.onComponentChecked(stats);
     }
     this.tracker.snapshotTrackedComponents();
@@ -86,6 +111,10 @@ export class ScannerService implements OnDestroy {
   ngOnDestroy(): void {
     this.teardownProfiler?.();
     this.teardownProfiler = null;
+    this.removeAgentTools?.();
+    this.removeAgentTools = null;
+    this.closeAgentBridge?.();
+    this.closeAgentBridge = null;
     this.afterRenderRef?.destroy();
     this.afterRenderRef = null;
     this.pendingFlush = [];

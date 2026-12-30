@@ -22,6 +22,21 @@ export interface Why {
   name?: string;
 }
 
+/** How many times a component rendered for the same reason */
+export interface WhyCount extends Why {
+  count: number;
+}
+
+/** Adds two lists of reasons. The same reason in both is counted together */
+export function addReasons(a: readonly WhyCount[], b: readonly WhyCount[]): WhyCount[] {
+  const total = new Map<string, WhyCount>();
+  for (const reason of [...a, ...b]) {
+    const key = `${reason.kind} ${reason.name ?? ''}`;
+    total.set(key, { ...reason, count: reason.count + (total.get(key)?.count ?? 0) });
+  }
+  return [...total.values()];
+}
+
 export interface WhyTracker {
   /** Call for components that were on the page before the scan started */
   remember(instance: object): void;

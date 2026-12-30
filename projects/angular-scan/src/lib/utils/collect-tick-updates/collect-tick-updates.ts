@@ -11,6 +11,10 @@ export function collectTickUpdates(
     didWork: mutated.has(host),
     newCopies: [],
   }),
+  details: (instance: object, didWork: boolean) => Pick<PendingUpdate, 'ms' | 'why'> = () => ({
+    ms: 0,
+    why: [],
+  }),
 ): PendingUpdate[] {
   const updates: PendingUpdate[] = [];
 
@@ -21,7 +25,13 @@ export function collectTickUpdates(
       // Its host is a comment node, not an Element
       if (!(hostElement instanceof Element)) continue;
       const { didWork, newCopies } = check(instance, hostElement, mutatedHosts);
-      updates.push({ instance, hostElement, kind: didWork ? 'render' : 'unnecessary', newCopies });
+      updates.push({
+        instance,
+        hostElement,
+        kind: didWork ? 'render' : 'unnecessary',
+        newCopies,
+        ...details(instance, didWork),
+      });
     } catch { /* The component is gone */ }
   }
 

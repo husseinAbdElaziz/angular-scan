@@ -1,0 +1,47 @@
+{
+  "name": "angular-scan-mcp",
+  "version": "0.1.0",
+  "description": "MCP server that gives AI agents the angular-scan report of your running Angular app",
+  "license": "MIT",
+  "author": "Hussein AbdElAziz",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/husseinAbdElaziz/angular-scan.git",
+    "directory": "projects/angular-scan-mcp"
+  },
+  "keywords": [
+    "angular",
+    "angular-scan",
+    "mcp",
+    "model-context-protocol",
+    "ai-agent",
+    "performance",
+    "change-detection"
+  ],
+  "type": "module",
+  "bin": {
+    "angular-scan-mcp": "dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "esbuild src/index.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/index.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2",
+    "typescript": "~5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

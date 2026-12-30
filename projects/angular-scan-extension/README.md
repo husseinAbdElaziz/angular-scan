@@ -2,7 +2,7 @@
 
 Chrome and Edge extension that shows which Angular components re-render, and which of these renders were wasted. It works on any Angular app in development mode, **without changing the app**. To add it to your code, use the [`angular-scan`](../../README.md) library.
 
-> **v0.2.0, still experimental.** Requires Chrome 123+.
+> **v0.3.0, still experimental.** Requires Chrome 123+.
 
 **[Install it from the Chrome Web Store](https://chromewebstore.google.com/detail/bgdecfngmafoiopdckbffadnjcfmcdli)**
 
@@ -20,7 +20,7 @@ Scanning is off by default. You turn it on for each site, and it stays on after 
 - **Badges**: how many times each component rendered, and how many were wasted (`14 | 2 wasted`, or only the numbers on small components). A component without renders or without room has no badge, but the popup always has the numbers
 - **Heatmap** (off by default): components with more wasted renders get a darker red. Components without wasted renders have no color
 
-They also stay on top of the dialogs in your app. You can turn each one on or off in the options.
+They also stay on top of the dialogs in your app. You can turn each one on or off in the settings.
 
 ## Extension icon
 
@@ -38,7 +38,7 @@ They also stay on top of the dialogs in your app. You can turn each one on or of
 - **Components**: most wasted first. Copies of the same component are in one row (`ProductCardComponent ×24`)
 - **New copy, same data**: the component above this line sends a new array or object with the same content (`ItemListComponent.items`), so the render is wasted. To fix it, keep the data in a signal or a `computed()`
 - **FPS**: now and the lowest one. A hidden tab draws no frames, so it is not counted
-- **Options**: flashes, render counts, heatmap, console log, flash length, your editor and project folder. It also shows the time of Angular's last change detection
+- **Settings**, behind the icon on top: flashes, render counts, heatmap, flash length, MCP server and its port, your editor and project folder, console log. It also shows the time of Angular's last change detection
 
 Each row has a button to **show the component on the page** (blue flash, and it scrolls there if needed) and a button to **copy its source path**.
 
@@ -66,7 +66,21 @@ A page reload ends the recording.
 
 ### Open in your editor
 
-Click the source path of a component to open the file in VS Code, Cursor or WebStorm. The first time, it asks for the full path of your project folder. It is saved for each site, only on your computer.
+Click the source path of a component to open the file in VS Code, Cursor or WebStorm.
+
+For another editor, choose **Other editor** in the settings and add its link. Use `{path}` for the full path of the file and `{line}` for the line, for example:
+
+- IntelliJ IDEA: `idea://open?file={path}&line={line}`
+- Zed: `zed://file{path}:{line}`
+
+The link must start with the name of the editor, a web link (`https://`) is refused.
+
+The extension finds your project folder by itself:
+
+- With `ng serve` (Angular 17 or newer), it reads the folder from the dev server
+- With the webpack dev server, the browser can't see the folder. Turn on **Connect to MCP server**, then `angular-scan-mcp` says which folder has the file. It looks in the project that your agent has open
+
+If both fail, it asks for the full path the first time. You can always type another one in the settings, it wins. It is saved for each site, only on your computer.
 
 ### Copy the source path
 
@@ -89,6 +103,31 @@ Each copy of a component has its own row.
 
 - **JSON**: `{ generatedAt, tabId, report: [...] }`. Only JSON has the reasons of the renders
 - **CSV**: `id,name,renders,wasted,rps5s,rpsPeak,sourceFile,sourceLine,newCopies`. Text that starts with `=`, `+`, `-` or `@` gets a tab before it, so Excel doesn't run it as a formula
+
+## AI agents
+
+While the scan is on, an AI agent can read the numbers with [chrome-devtools-mcp](https://github.com/ChromeDevTools/chrome-devtools-mcp). It gets [the same report as with the library](../../README.md#ai-agents), and also the source file of each component.
+
+1. Start chrome-devtools-mcp with `--autoConnect` and `--categoryExperimentalThirdParty=true`. The first flag makes it use the Chrome you have open (144 or newer), because the Chrome it starts itself doesn't have your extensions
+2. Open your app and start scanning
+3. The agent now has the tools `angular_scan:get_report` and `angular_scan:reset`
+
+After you press **Stop** on a recording, the agent gets the numbers of that recording. Its reset does nothing until you press **Back to live**.
+
+The second flag is experimental in chrome-devtools-mcp. Without it, the agent can run `window.__ANGULAR_SCAN__.getReport()` and `window.__ANGULAR_SCAN__.reset()` in the page.
+
+### With our own MCP server
+
+[angular-scan-mcp](https://www.npmjs.com/package/angular-scan-mcp) gives the agent the same two tools without chrome-devtools-mcp.
+
+1. Add it to your MCP client: `npx -y angular-scan-mcp`
+2. Open your app, start scanning and turn on **Connect to MCP server** in the settings
+
+The page then connects to the server on your own computer (`127.0.0.1:9719`). If the server uses another port, set the same one in **Port**, right under that setting.
+
+If the site is not on localhost, for example a LAN address or a staging site, the extension says so on top. Click **Allow this site** and it connects, you do this once per site.
+
+When the extension can't reach the server, it says so in the same place, with a button that copies the config for your agent and a link to the setup. A site with a strict Content Security Policy can block the connection.
 
 ## Not yet
 

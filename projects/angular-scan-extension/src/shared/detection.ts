@@ -3,6 +3,7 @@ import type { DetectionState } from './settings';
 export interface NgDebugApi {
   getComponent: (el: Element) => object | null;
   getHostElement: (component: object) => Element | null;
+  getOwningComponent: (el: Element) => object | null;
   getRootComponents?: (el?: Element) => object[];
   ɵsetProfiler: (
     callback: ((event: number, instance: object | null, context?: unknown) => void) | null,

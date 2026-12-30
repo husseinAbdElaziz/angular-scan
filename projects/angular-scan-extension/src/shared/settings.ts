@@ -1,3 +1,5 @@
+import { DEFAULT_MCP_PORT } from '../../../angular-scan/src/lib/utils/agent-bridge/agent-bridge';
+
 export interface ScanOptions {
   enabled: boolean;
   showOverlay: boolean;
@@ -5,6 +7,10 @@ export interface ScanOptions {
   showHeatmap: boolean;
   flashDurationMs: number;
   log: boolean;
+  /** Connect to `angular-scan-mcp` on this computer, so an AI agent can read the report */
+  mcp: boolean;
+  /** The port of `angular-scan-mcp`. One value for all sites */
+  mcpPort: number;
 }
 
 export const DEFAULT_OPTIONS: ScanOptions = {
@@ -14,6 +20,8 @@ export const DEFAULT_OPTIONS: ScanOptions = {
   showHeatmap: false,
   flashDurationMs: 500,
   log: false,
+  mcp: false,
+  mcpPort: DEFAULT_MCP_PORT,
 };
 
 export interface TickSummary {

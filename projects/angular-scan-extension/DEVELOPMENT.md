@@ -11,6 +11,10 @@ pnpm build
 
 The output is in `dist/`.
 
+The manifest of this build has a `key`, so Chrome always gives it the id `oakknkhcgalapgeckalggjkigidbpjof`. `angular-scan-mcp` knows this id and the id of the store version, and only these two can allow a site that is not local.
+
+For the Chrome Web Store, use `pnpm package:chrome`. It builds without the `key`, because the store version has its own.
+
 ## Load in Chrome
 
 1. Open `chrome://extensions`

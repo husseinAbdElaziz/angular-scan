@@ -10,6 +10,9 @@ export function makeComponentStats(overrides: Partial<ComponentStats> = {}): Com
     lastRenderKind: 'render',
     lastRenderTimestamp: 0,
     newCopies: [],
+    ms: 0,
+    wastedMs: 0,
+    why: [],
     ...overrides,
   };
 }

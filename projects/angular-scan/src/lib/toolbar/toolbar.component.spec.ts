@@ -2,6 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 import { ComponentTracker } from '../services/component-tracker/component-tracker';
 import { ScanConfigService } from '../services/scan-config/scan-config.service';
+import { ScannerService } from '../services/scanner/scanner.service';
 import { ANGULAR_SCAN_OPTIONS } from '../tokens';
 import { ToolbarComponent } from './toolbar.component';
 
@@ -180,6 +181,12 @@ describe('ToolbarComponent', () => {
       tracker.recordRender({}, document.createElement('div'), 'render');
       clickAction(fixture, 'reset-stats');
       expect(tracker.totalRenders()).toBe(0);
+    });
+
+    it('resets through the scanner, so the report for AI agents is empty too', () => {
+      const reset = vi.spyOn(TestBed.inject(ScannerService), 'reset');
+      clickAction(fixture, 'reset-stats');
+      expect(reset).toHaveBeenCalledOnce();
     });
   });
 

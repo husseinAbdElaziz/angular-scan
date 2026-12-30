@@ -10,9 +10,22 @@ describe('groupComponents', () => {
     const cards = [stats('Card', 5, 2), stats('Card', 3, 1)].map((card) => ({
       ...card,
       newCopies: ['List.items'],
+      ms: 2,
+      wastedMs: 0.5,
+      why: [{ kind: 'input' as const, name: 'items', count: 2 }],
     }));
     expect(groupComponents(cards)).toEqual([
-      { name: 'Card', copies: 2, renders: 8, wasted: 3, newCopies: ['List.items'] },
+      {
+        name: 'Card',
+        copies: 2,
+        renders: 8,
+        wasted: 3,
+        ms: 4,
+        wastedMs: 1,
+        newCopies: ['List.items'],
+        why: [{ kind: 'input', name: 'items', count: 4 }],
+        hosts: cards.map((card) => card.hostElement),
+      },
     ]);
   });
 

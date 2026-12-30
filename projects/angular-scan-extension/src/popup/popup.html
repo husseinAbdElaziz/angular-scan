@@ -15,6 +15,22 @@
       <button
         type="button"
         class="icon-button"
+        id="open-settings"
+        aria-label="Settings"
+        aria-expanded="false"
+        aria-controls="view-settings"
+        title="Settings"
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M2 4h6.5M12.5 4H14M2 8h1.5M7.5 8H14M2 12h5.5M11.5 12H14" />
+          <circle cx="10.5" cy="4" r="1.75" />
+          <circle cx="5.5" cy="8" r="1.75" />
+          <circle cx="9.5" cy="12" r="1.75" />
+        </svg>
+      </button>
+      <button
+        type="button"
+        class="icon-button"
         id="open-panel"
         aria-label="Keep open in the side panel"
         title="Keep open in the side panel"
@@ -31,68 +47,159 @@
     </header>
 
     <main>
-      <section id="message" class="message">
-        <h2 id="message-title">Looking for Angular…</h2>
-        <p id="message-text" class="muted"></p>
-        <button id="start" type="button" class="button button--main" hidden>Start scanning</button>
-      </section>
-
-      <div id="results" hidden>
-        <div class="recording" id="recording" hidden>
-          <span id="recording-text" role="status"></span>
-          <button id="recording-action" type="button" class="button"></button>
+      <section class="notice" id="mcp-notice" role="alert" hidden>
+        <p id="mcp-notice-text"></p>
+        <button type="button" class="button" id="mcp-allow" hidden>Allow this site</button>
+        <div class="notice__help" id="mcp-help" hidden>
+          <button type="button" class="button" id="mcp-copy">Copy the config</button>
+          <a
+            href="https://github.com/husseinAbdElaziz/angular-scan/tree/main/projects/angular-scan-mcp#setup"
+            target="_blank"
+            rel="noopener noreferrer"
+            >How to set it up</a
+          >
         </div>
-        <section class="summary" aria-label="Summary">
-          <p class="summary__main">
-            <strong id="wasted-percent">0%</strong> <span id="summary-text"></span>
-          </p>
-          <div class="bar bar--big" id="summary-bar"></div>
-          <p class="legend">
-            <span><b id="needed-count">0</b> needed</span>
-            <span class="legend__wasted"><b id="wasted-count">0</b> wasted (nothing changed)</span>
-          </p>
-          <p class="muted" id="fps" title="Frames per second. 60 looks smooth on most screens."></p>
+      </section>
+      <div id="view-main">
+        <section id="message" class="message">
+          <h2 id="message-title">Looking for Angular…</h2>
+          <p id="message-text" class="muted"></p>
+          <button id="start" type="button" class="button button--main" hidden>
+            Start scanning
+          </button>
         </section>
 
-        <section class="list" aria-labelledby="list-title">
-          <h2 id="list-title">Components <span class="muted">most wasted first</span></h2>
-          <ul id="components" aria-labelledby="list-title"></ul>
-        </section>
+        <div id="results" hidden>
+          <div class="recording" id="recording" hidden>
+            <span id="recording-text" role="status"></span>
+            <button id="recording-action" type="button" class="button"></button>
+          </div>
+          <section class="summary" aria-label="Summary">
+            <p class="summary__main">
+              <strong id="wasted-percent">0%</strong> <span id="summary-text"></span>
+            </p>
+            <div class="bar bar--big" id="summary-bar"></div>
+            <p class="legend">
+              <span><b id="needed-count">0</b> needed</span>
+              <span class="legend__wasted"
+                ><b id="wasted-count">0</b> wasted (nothing changed)</span
+              >
+            </p>
+            <p
+              class="muted"
+              id="fps"
+              title="Frames per second. 60 looks smooth on most screens."
+            ></p>
+          </section>
 
-        <details class="options">
-          <summary>Options</summary>
+          <section class="list" aria-labelledby="list-title">
+            <h2 id="list-title">Components <span class="muted">most wasted first</span></h2>
+            <ul id="components" aria-labelledby="list-title"></ul>
+          </section>
+
+          <footer class="actions">
+            <button id="report-open" type="button" class="button button--main">
+              Open full report
+            </button>
+            <button
+              id="record"
+              type="button"
+              class="button"
+              title="Count from zero, until you press Stop"
+            >
+              Record
+            </button>
+            <button id="reset" type="button" class="button">Reset counts</button>
+          </footer>
+        </div>
+      </div>
+
+      <section class="settings" id="view-settings" aria-labelledby="settings-title" hidden>
+        <div class="settings__top">
+          <button
+            type="button"
+            class="icon-button"
+            id="close-settings"
+            aria-label="Back"
+            title="Back"
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" /></svg>
+          </button>
+          <h2 id="settings-title" tabindex="-1">Settings</h2>
+          <p class="muted settings__info">
+            Last change detection: <span id="tick-time">–</span> · Version
+            <span id="version"></span>
+          </p>
+        </div>
+
+        <div class="settings__group" role="group" aria-labelledby="settings-page">
+          <h3 id="settings-page">On the page</h3>
           <label class="option">
             <input type="checkbox" id="opt-overlay" />
-            <span
-              >Flash components on the page
-              <small class="muted">yellow = needed, red = wasted</small></span
-            >
+            <span>Flash components <small class="muted">yellow = needed, red = wasted</small></span>
           </label>
           <label class="option">
             <input type="checkbox" id="opt-badges" />
-            <span>Show render counts on the page</span>
+            <span>Show render counts</span>
           </label>
           <label class="option">
             <input type="checkbox" id="opt-heatmap" />
             <span>Heatmap <small class="muted">darker red = more wasted renders</small></span>
-          </label>
-          <label class="option">
-            <input type="checkbox" id="opt-log" />
-            <span>Log renders to the console</span>
           </label>
           <label class="option option--slider">
             <span>Flash length</span>
             <input type="range" id="opt-flash" min="100" max="2000" step="50" />
             <output id="opt-flash-out"></output>
           </label>
+        </div>
+
+        <div class="settings__group" role="group" aria-labelledby="settings-agents">
+          <h3 id="settings-agents">AI agents</h3>
+          <label class="option">
+            <input type="checkbox" id="opt-mcp" />
+            <span
+              >Connect to MCP server
+              <small class="muted">angular-scan-mcp on this computer</small></span
+            >
+          </label>
+          <div class="option-sub" id="mcp-options" hidden>
+            <label class="option option--field">
+              <span>Port</span>
+              <input type="number" id="opt-mcp-port" min="1" max="65535" step="1" />
+            </label>
+            <p class="muted">
+              The same as <code>--port</code> of the server. One value for all sites.
+            </p>
+          </div>
+        </div>
+
+        <div class="settings__group" role="group" aria-labelledby="settings-files">
+          <h3 id="settings-files">Source files</h3>
           <label class="option option--field">
             <span>Open files in</span>
             <select id="opt-editor">
               <option value="vscode">VS Code</option>
               <option value="cursor">Cursor</option>
               <option value="webstorm">WebStorm</option>
+              <option value="custom">Other editor</option>
             </select>
           </label>
+          <div class="option-sub" id="editor-options" hidden>
+            <label class="option option--field">
+              <span>Link</span>
+              <input
+                type="text"
+                id="opt-editor-url"
+                placeholder="idea://open?file={path}&amp;line={line}"
+                spellcheck="false"
+                autocomplete="off"
+              />
+            </label>
+            <p class="muted">
+              Use <code>&#123;path&#125;</code> for the file and <code>&#123;line&#125;</code> for
+              the line.
+            </p>
+          </div>
           <label class="option option--field">
             <span>Project folder</span>
             <input
@@ -103,27 +210,16 @@
               autocomplete="off"
             />
           </label>
-          <p class="muted">
-            Last change detection: <span id="tick-time">–</span> · Version
-            <span id="version"></span>
-          </p>
-        </details>
+        </div>
 
-        <footer class="actions">
-          <button id="report-open" type="button" class="button button--main">
-            Open full report
-          </button>
-          <button
-            id="record"
-            type="button"
-            class="button"
-            title="Count from zero, until you press Stop"
-          >
-            Record
-          </button>
-          <button id="reset" type="button" class="button">Reset counts</button>
-        </footer>
-      </div>
+        <div class="settings__group" role="group" aria-labelledby="settings-console">
+          <h3 id="settings-console">Console</h3>
+          <label class="option">
+            <input type="checkbox" id="opt-log" />
+            <span>Log renders to the console</span>
+          </label>
+        </div>
+      </section>
     </main>
 
     <div id="toast" class="toast" role="status"></div>
