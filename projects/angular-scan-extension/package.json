@@ -1,6 +1,6 @@
 {
   "name": "angular-scan-extension",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Chrome extension that enables angular-scan on any Angular dev-mode page.",
   "type": "module",
@@ -10,7 +10,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "package:chrome": "pnpm build && cd dist && zip -r ../angular-scan-extension-chrome.zip ."
+    "package:chrome": "STORE=1 pnpm build && rm -f angular-scan-extension-chrome.zip && cd dist && zip -r ../angular-scan-extension-chrome.zip ."
   },
   "devDependencies": {
     "@crxjs/vite-plugin": "^2.0.0",

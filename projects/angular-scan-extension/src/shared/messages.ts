@@ -1,4 +1,4 @@
-import type { WhyKind } from '../../../angular-scan/src/lib/utils/why-tracker/why-tracker';
+import type { WhyCount } from '../../../angular-scan/src/lib/utils/why-tracker/why-tracker';
 import type { DetectionState, ScanOptions, TickSummary } from './settings';
 
 export const NS = 'angular-scan';
@@ -11,13 +11,18 @@ export type PageInbound =
   | { ns: typeof NS; dir: 'in'; cmd: 'reset'; id: string }
   | { ns: typeof NS; dir: 'in'; cmd: 'pause'; paused: boolean; id: string }
   | { ns: typeof NS; dir: 'in'; cmd: 'getReport'; id: string }
-  | { ns: typeof NS; dir: 'in'; cmd: 'highlight'; componentIds: string[]; id: string };
+  | { ns: typeof NS; dir: 'in'; cmd: 'highlight'; componentIds: string[]; id: string }
+  | { ns: typeof NS; dir: 'in'; cmd: 'mcpAllowed'; id: string }
+  /** The user just allowed this site, so connect to the MCP server now */
+  | { ns: typeof NS; dir: 'in'; cmd: 'mcpConnect'; id: string };
 
 export type PageOutbound =
   | { ns: typeof NS; dir: 'out'; cmd: 'detected'; payload: DetectionState }
   | { ns: typeof NS; dir: 'out'; cmd: 'tick'; payload: TickSummary }
   | { ns: typeof NS; dir: 'out'; cmd: 'report'; payload: ComponentReport[]; fps: Fps; id: string }
-  | { ns: typeof NS; dir: 'out'; cmd: 'ack'; id: string };
+  | { ns: typeof NS; dir: 'out'; cmd: 'ack'; id: string }
+  /** A site that is not local asks the extension to tell the MCP server that the user allowed it */
+  | { ns: typeof NS; dir: 'out'; cmd: 'mcpAllow'; id: string };
 
 export interface SourceLocation {
   file?: string;
@@ -37,13 +42,7 @@ export interface ReportResponse {
   fps?: Fps;
 }
 
-/** How many times a component rendered for the same reason */
-export interface WhyCount {
-  kind: WhyKind;
-  /** The input or field, like `items` or `store.user` */
-  name?: string;
-  count: number;
-}
+export type { WhyCount };
 
 export interface ComponentReport {
   id: string;
@@ -68,7 +67,11 @@ export type BgInbound =
   | { type: 'reset' }
   | { type: 'record'; action: 'start' | 'stop' | 'close' }
   | { type: 'detected'; state: DetectionState }
-  | { type: 'tick'; summary: TickSummary };
+  | { type: 'tick'; summary: TickSummary }
+  | { type: 'mcpAllow' }
+  | { type: 'mcpConnect' }
+  | { type: 'mcpStatus' }
+  | { type: 'mcpFolder'; host: string; file: string };
 
 /** `on` counts from zero. `stopped` keeps the numbers of the recording on the screen */
 export type Recording = 'on' | 'stopped';
@@ -93,6 +96,15 @@ export interface ScanTabInfo {
 export interface ScanTabsResponse {
   ok: boolean;
   tabs: ScanTabInfo[];
+}
+
+export function isPageInbound(value: unknown): value is PageInbound {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    (value as { ns?: unknown }).ns === NS &&
+    (value as { dir?: unknown }).dir === 'in'
+  );
 }
 
 export function isPageOutbound(value: unknown): value is PageOutbound {

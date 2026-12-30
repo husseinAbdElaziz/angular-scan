@@ -1,5 +1,41 @@
 # Changelog
 
+## [1.5.0] - 2026-12-30
+
+### Added
+
+- Add tools for AI agents, with [chrome-devtools-mcp](https://github.com/ChromeDevTools/chrome-devtools-mcp) the agent gets `angular_scan:get_report` and `angular_scan:reset`, so it can find the wasted renders and fix them in your code
+- Show in the report the render time in ms, why each component rendered, its parents, and what started the renders, for example `click on <button> in App`
+- Add the `mcp` option, `provideAngularScan({ mcp: true })` connects your app to the new `angular-scan-mcp` server, it is off by default
+- Add `ms`, `wastedMs` and `why` to `ComponentStats`, and export the types `ScanReport`, `ScanReportComponent` and `ScanTrigger`
+
+### MCP server 0.1.0
+
+#### Added
+
+- Add `angular-scan-mcp`, an MCP server that gives your AI agent the render report of your running app, with the tools `get_report` and `reset`. It works with Claude Code, Cursor and any other MCP client, in any browser, with the library or the extension
+- Listen only on your own computer, and accept only pages from localhost. For another site, click **Allow this site** in the extension, or start the server with `--origin`
+- Tell the extension which folder has a source file, so "Open in your editor" works without typing the project folder
+
+### Chrome extension 0.3.0
+
+#### Added
+
+- Add the same tools for AI agents as the library, start chrome-devtools-mcp with `--autoConnect` so it uses the Chrome that has the extension
+- Add "Connect to MCP server" to the settings, it connects the page to `angular-scan-mcp` on your computer, it is off by default
+- Add a warning on top when the site is not on your computer (click **Allow this site**, once per site), or when the extension can't reach the server
+- Add "Other editor" to the settings, open files in any editor with your own link, for example `idea://open?file={path}&line={line}`
+- Find your project folder by itself for "Open in your editor", before you had to type it
+
+#### Changed
+
+- Move the options to their own Settings screen, open it with the icon on top of the popup
+- A build from this repo now always has the same id, so the MCP server knows it. Remove the unpacked extension and load it again, your saved settings start fresh
+
+#### Fixed
+
+- Fix components without a source path in small webpack files, the extension read the source map of the styles and not of the code
+
 ## [1.4.0] - 2026-12-29
 
 ### Added

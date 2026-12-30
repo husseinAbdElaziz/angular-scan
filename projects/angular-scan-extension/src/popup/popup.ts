@@ -2,8 +2,10 @@ import {
   editorUrl,
   getEditorSettings,
   isFullPath,
+  needsEditorLink,
   openEditor,
   saveEditorSettings,
+  withFolder,
   type Editor,
 } from '@shared/editor';
 import type {
@@ -14,7 +16,13 @@ import type {
   Recording,
   ReportResponse,
 } from '@shared/messages';
-import type { ScanOptions } from '@shared/settings';
+import {
+  isLocalOrigin,
+  isPort,
+} from '../../../angular-scan/src/lib/utils/agent-bridge/agent-bridge';
+import { allowMcpSite, getMcpSites } from '@shared/mcp-sites';
+import { copyText } from '@shared/clipboard';
+import { DEFAULT_OPTIONS, type ScanOptions } from '@shared/settings';
 import {
   copyLabel,
   copySource,
@@ -59,7 +67,19 @@ const optBadges = $<HTMLInputElement>('opt-badges');
 const optHeatmap = $<HTMLInputElement>('opt-heatmap');
 const optEditor = $<HTMLSelectElement>('opt-editor');
 const optFolder = $<HTMLInputElement>('opt-folder');
+const optEditorUrl = $<HTMLInputElement>('opt-editor-url');
+const editorOptions = $('editor-options');
 const optLog = $<HTMLInputElement>('opt-log');
+const optMcp = $<HTMLInputElement>('opt-mcp');
+const optMcpPort = $<HTMLInputElement>('opt-mcp-port');
+const mcpOptions = $('mcp-options');
+const viewMain = $('view-main');
+const viewSettings = $('view-settings');
+const openSettings = $<HTMLButtonElement>('open-settings');
+const mcpNotice = $<HTMLElement>('mcp-notice');
+const mcpNoticeText = $<HTMLElement>('mcp-notice-text');
+const mcpAllow = $<HTMLButtonElement>('mcp-allow');
+const mcpHelp = $('mcp-help');
 const optFlash = $<HTMLInputElement>('opt-flash');
 const optFlashOut = $<HTMLOutputElement>('opt-flash-out');
 
@@ -69,6 +89,8 @@ const isPanel = !chrome.extension.getViews({ type: 'popup' }).includes(window);
 let tabId: number | null = null;
 let windowId: number = chrome.windows.WINDOW_ID_CURRENT;
 let host = '';
+/** Like `https://staging.example.com`, the MCP server knows a site by it */
+let origin = '';
 let recording: Recording | undefined;
 let groups: ComponentGroup[] = [];
 
@@ -91,12 +113,17 @@ async function followActiveTab(): Promise<void> {
   // Chrome doesn't let extensions run on its own pages, and gives no url for them
   const canRun = !!tab?.id && /^(https?|file):/.test(tab.url ?? '');
   host = canRun ? new URL(tab.url!).host : '';
+  origin = canRun ? new URL(tab.url!).origin : '';
   const nextId = canRun ? tab.id! : null;
   if (nextId === tabId) return;
   tabId = nextId;
+  mcpNotice.hidden = true;
   const settings = await getEditorSettings(host);
   optEditor.value = settings.editor;
   optFolder.value = settings.folder;
+  optEditorUrl.value = settings.customUrl;
+  editorOptions.hidden = settings.editor !== 'custom';
+  showFoundFolder(settings.foundFolder);
   renderReport([]);
   void refreshReport();
 }
@@ -177,6 +204,12 @@ function applyState(state: BgTabStateResponse): void {
   optBadges.checked = options.showBadges;
   optHeatmap.checked = options.showHeatmap;
   optLog.checked = options.log;
+  optMcp.checked = options.mcp;
+  mcpOptions.hidden = !options.mcp;
+  mcpPort = options.mcpPort;
+  // Don't change the number while the user types it
+  if (document.activeElement !== optMcpPort) optMcpPort.value = String(mcpPort);
+  void renderMcpNotice(options.mcp);
   // Don't move the slider while the user drags it
   if (!optFlash.matches(':active')) {
     optFlash.value = String(options.flashDurationMs);
@@ -239,9 +272,33 @@ function wireInputs(): void {
   optOverlay.addEventListener('change', () => sendPatch({ showOverlay: optOverlay.checked }));
   optBadges.addEventListener('change', () => sendPatch({ showBadges: optBadges.checked }));
   optHeatmap.addEventListener('change', () => sendPatch({ showHeatmap: optHeatmap.checked }));
-  optEditor.addEventListener('change', saveEditor);
+  optEditor.addEventListener('change', () => {
+    // The link only matters for an editor that is not in the list
+    editorOptions.hidden = optEditor.value !== 'custom';
+    saveEditor();
+  });
   optFolder.addEventListener('change', saveEditor);
+  optEditorUrl.addEventListener('change', saveEditor);
   optLog.addEventListener('change', () => sendPatch({ log: optLog.checked }));
+  optMcp.addEventListener('change', () => sendPatch({ mcp: optMcp.checked }));
+  optMcpPort.addEventListener('change', () => {
+    const port = Number(optMcpPort.value);
+    if (!isPort(port)) {
+      optMcpPort.value = String(mcpPort);
+      return;
+    }
+    // Ask the new port now, not in 5 seconds
+    mcpStatusAt = 0;
+    sendPatch({ mcpPort: port });
+  });
+  $('mcp-copy').addEventListener('click', () => void copyMcpConfig());
+  mcpAllow.addEventListener('click', () => {
+    void allowMcpSite(origin).then(() => {
+      mcpNotice.hidden = true;
+      // The page waits longer after each failed try. This makes it connect now
+      void send({ type: 'mcpConnect' });
+    });
+  });
   optFlash.addEventListener('input', () => {
     optFlashOut.value = `${optFlash.value} ms`;
   });
@@ -251,6 +308,8 @@ function wireInputs(): void {
     'click',
     () => void record(recording === 'on' ? 'stop' : 'close'),
   );
+  openSettings.addEventListener('click', () => showSettings(viewSettings.hidden));
+  $('close-settings').addEventListener('click', () => showSettings(false));
   $('open-panel').addEventListener('click', () => {
     // Chrome only allows this directly in the click
     void chrome.sidePanel.open({ windowId }).then(() => window.close());
@@ -266,9 +325,19 @@ function wireInputs(): void {
     if (!button || !group) return;
     if (button.dataset.action === 'why') toggleWhy(button);
     else if (button.dataset.action === 'copy') void copySource(group);
-    else if (button.dataset.action === 'open') openSource(group);
+    else if (button.dataset.action === 'open') void openSource(group);
     else void send({ type: 'highlight', componentIds: group.ids });
   });
+}
+
+function showSettings(show: boolean): void {
+  viewSettings.hidden = !show;
+  viewMain.hidden = show;
+  openSettings.setAttribute('aria-expanded', String(show));
+  // Keyboard and screen reader users should land on the screen that opened
+  if (show) $('settings-title').focus();
+  else openSettings.focus();
+  if (show) void getEditorSettings(host).then(({ foundFolder }) => showFoundFolder(foundFolder));
 }
 
 async function setEnabled(enabled: boolean): Promise<void> {
@@ -282,7 +351,11 @@ async function record(action: 'start' | 'stop' | 'close'): Promise<void> {
 }
 
 function editorSettings() {
-  return { editor: optEditor.value as Editor, folder: optFolder.value.trim() };
+  return {
+    editor: optEditor.value as Editor,
+    folder: optFolder.value.trim(),
+    customUrl: optEditorUrl.value.trim(),
+  };
 }
 
 function saveEditor(): void {
@@ -291,13 +364,33 @@ function saveEditor(): void {
     showToast('Use the full path, for example /Users/me/my-app');
     return;
   }
+  // An empty link is fine while the user still types it
+  if (settings.customUrl && needsEditorLink(settings)) {
+    showToast('Use a link of your editor with {path}, like idea://open?file={path}&line={line}');
+    return;
+  }
   void saveEditorSettings(host, settings);
 }
 
-function openSource(group: ComponentGroup): void {
-  const settings = editorSettings();
-  if (!isFullPath(settings.folder)) {
-    document.querySelector<HTMLDetailsElement>('.options')!.open = true;
+/** The found folder shows in the empty field, so the user sees there is nothing to type */
+function showFoundFolder(found = ''): void {
+  optFolder.placeholder = found || '/Users/me/my-app';
+  optFolder.title = found ? `Found from your dev server: ${found}` : '';
+}
+
+async function openSource(group: ComponentGroup): Promise<void> {
+  // Read it again, the page can find the folder after the popup opened
+  const { foundFolder } = await getEditorSettings(host);
+  showFoundFolder(foundFolder);
+  if (needsEditorLink(editorSettings())) {
+    showSettings(true);
+    optEditorUrl.focus();
+    showToast('Add the link of your editor first');
+    return;
+  }
+  const settings = await withFolder(host, { ...editorSettings(), foundFolder }, group.source);
+  if (!isFullPath(settings.folder || settings.foundFolder || '')) {
+    showSettings(true);
     optFolder.focus();
     showToast('Add your project folder first');
     return;
@@ -305,6 +398,64 @@ function openSource(group: ComponentGroup): void {
   const url = editorUrl(settings, group.source);
   if (url) openEditor(url);
   else showToast('This path is outside your project');
+}
+
+const MCP_STATUS_EVERY_MS = 5000;
+let mcpPort = DEFAULT_OPTIONS.mcpPort;
+let mcpServerUp = true;
+let mcpStatusAt = 0;
+
+/** Asks the background if the MCP server runs. Not on every refresh, each check opens a connection */
+async function isMcpServerUp(): Promise<boolean> {
+  if (Date.now() - mcpStatusAt < MCP_STATUS_EVERY_MS) return mcpServerUp;
+  mcpStatusAt = Date.now();
+  try {
+    // Not with `send()`, that one is for messages to the tab
+    const answer = await chrome.runtime.sendMessage<BgInbound, { ok?: boolean }>({
+      type: 'mcpStatus',
+    });
+    mcpServerUp = answer?.ok === true;
+  } catch {
+    mcpServerUp = false;
+  }
+  return mcpServerUp;
+}
+
+/** Says on top why the MCP connection can't work, with the button that fixes it */
+async function renderMcpNotice(mcpOn: boolean): Promise<void> {
+  const site = origin;
+  const on = mcpOn && site !== '';
+  // A page opened from a file has no site, so the server can never let it in
+  const fromFile = on && !/^https?:/.test(site);
+  const canConnect = on && !fromFile;
+  const needsOk = canConnect && !isLocalOrigin(site) && !(await getMcpSites()).includes(site);
+  const serverDown = canConnect && !needsOk && !(await isMcpServerUp());
+  // The user went to another tab while we waited
+  if (site !== origin) return;
+  let text = '';
+  if (fromFile) {
+    text = `A page opened from a file can't connect to the MCP server. Open your app from a dev server, for example with ng serve.`;
+  } else if (needsOk) {
+    text = `${site} is not on this computer, so it can't connect to the MCP server yet. If you allow it, this site can send its scan report to your AI agent.`;
+  } else if (serverDown) {
+    text = `Can’t reach angular-scan-mcp on port ${mcpPort} of this computer. Add it to your AI agent, then start the agent. If it runs already, check that it uses the same port.`;
+  }
+  setText(mcpNoticeText, text);
+  mcpAllow.hidden = !needsOk;
+  mcpHelp.hidden = !serverDown;
+  mcpNotice.hidden = text === '';
+}
+
+/** What the user adds to their AI agent. The port is there only when it is not the default */
+function mcpConfig(port: number): string {
+  const args = ['-y', 'angular-scan-mcp'];
+  if (port !== DEFAULT_OPTIONS.mcpPort) args.push('--port', String(port));
+  return JSON.stringify({ mcpServers: { 'angular-scan': { command: 'npx', args } } }, null, 2);
+}
+
+async function copyMcpConfig(): Promise<void> {
+  const copied = await copyText(mcpConfig(mcpPort));
+  showToast(copied ? 'Copied. Paste it in the MCP config of your agent' : 'Could not copy');
 }
 
 function sendPatch(patch: Partial<ScanOptions>): void {

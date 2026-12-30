@@ -11,6 +11,10 @@ export interface ComponentEntry {
   host: Element;
   renders: number;
   wasted: number;
+  /** Time Angular spent on it, without the time of its child components */
+  ms: number;
+  /** The part of `ms` that the wasted renders took */
+  wastedMs: number;
   /** Inputs that got a new copy of the same data, like `ItemList.items` */
   newCopies: Set<string>;
   why: Map<string, WhyCount>;
@@ -39,6 +43,8 @@ export class Tracker {
       host,
       renders: 0,
       wasted: 0,
+      ms: 0,
+      wastedMs: 0,
       newCopies: new Set(),
       why: new Map(),
       timestamps: [],
@@ -86,6 +92,8 @@ export class Tracker {
     for (const entry of this.entries) {
       entry.renders = 0;
       entry.wasted = 0;
+      entry.ms = 0;
+      entry.wastedMs = 0;
       entry.newCopies.clear();
       entry.why.clear();
       entry.timestamps = [];

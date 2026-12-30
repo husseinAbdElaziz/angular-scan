@@ -90,9 +90,10 @@ async function indexScript(url: string): Promise<void> {
 async function loadSourceMap(scriptUrl: string, scriptText: string): Promise<RawSourceMap | null> {
   // The sourceMappingURL comment lives at the end of the file.
   const tail = scriptText.slice(-4096);
-  const m = /[#@]\s*sourceMappingURL=(\S+)/.exec(tail);
-  if (!m) return null;
-  const ref = m[1];
+  // Take the last one. With webpack the styles of a component have their own map inside the file,
+  // and in a small file that one is in the tail too
+  const ref = [...tail.matchAll(/[#@]\s*sourceMappingURL=(\S+)/g)].at(-1)?.[1];
+  if (!ref) return null;
 
   if (ref.startsWith('data:')) {
     const comma = ref.indexOf(',');

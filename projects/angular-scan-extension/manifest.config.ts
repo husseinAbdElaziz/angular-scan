@@ -1,7 +1,14 @@
 import { defineManifest } from '@crxjs/vite-plugin';
 import pkg from './package.json' with { type: 'json' };
 
+// With this key Chrome gives every build from this repo the same id: oakknkhcgalapgeckalggjkigidbpjof
+// angular-scan-mcp knows this id, so the Allow button works without a flag on the server
+// The store version has its own key, so `package:chrome` leaves this one out
+const DEV_KEY =
+  'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAkZL/pVdKxBR97Gy7tS3tHcnxyAwsdtBhrKTy4P+L382SIwSCe72Zv62XJ0MH/ofFIL6yJobTIcJvx2iqOf/yQCmF3Tu5aVkX/SfRv/MwlsGecNirRUFMll7/2OP5xxttoO/MILN1uIZzrfSHjCFWy5u6AplbVa1jhDfNbUrxrAtjXwPpKub6hfOd7SJ1B+unn8QGBgMzFFudil/W1i8GONgqt9XQpn47BIWwEeUKnEcQ/JxLHDVsOhur/MosEED1ubqVAleY70x++R24jCXLk+Eb6XXWn8FQUIxJz6mBdOQXJLkVQGvYGk8rkzYa9v7LkWDn83FrQvtMWs7f2AJAVwIDAQAB';
+
 export default defineManifest({
+  ...(process.env.STORE ? {} : { key: DEV_KEY }),
   manifest_version: 3,
   name: 'Angular Scan',
   version: pkg.version,

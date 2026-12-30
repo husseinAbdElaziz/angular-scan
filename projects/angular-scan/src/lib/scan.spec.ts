@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import type { BrowserWindow } from './models/BrowserWindow';
 import { makeFakeContext, makeHost } from './overlay/canvas.fixtures';
 import { scan } from './scan';
+import type { AgentApi } from './utils/agent-tools/agent-tools';
 
 type WindowWithNg = BrowserWindow & { ng?: unknown };
 
@@ -115,5 +116,55 @@ describe('scan', () => {
     ref.destroy();
     host.remove();
     vi.restoreAllMocks();
+  });
+
+  it('gives the same numbers to AI agents', async () => {
+    const agent = () => (window as BrowserWindow & { __ANGULAR_SCAN__?: AgentApi }).__ANGULAR_SCAN__;
+    const appRef = TestBed.inject(ApplicationRef);
+    const host = document.body.appendChild(document.createElement('div'));
+    const ref = createComponent(NeverChanges, {
+      hostElement: host,
+      environmentInjector: TestBed.inject(EnvironmentInjector),
+    });
+    appRef.attachView(ref.hostView);
+    appRef.tick();
+    const stop = scan();
+
+    for (let i = 0; i < 3; i++) {
+      ref.injector.get(ChangeDetectorRef).markForCheck();
+      appRef.tick();
+      await Promise.resolve();
+    }
+
+    expect(agent()?.getReport()).toEqual({
+      source: 'lib',
+      renders: 3,
+      wasted: 3,
+      ms: expect.any(Number),
+      wastedMs: expect.any(Number),
+      runs: 3,
+      triggers: [{ name: 'unknown', runs: 3, ms: expect.any(Number), renders: 3, wasted: 3 }],
+      components: [
+        {
+          name: 'NeverChanges',
+          selector: 'scan-never-changes',
+          onPush: true,
+          parents: [],
+          copies: 1,
+          renders: 3,
+          wasted: 3,
+          ms: expect.any(Number),
+          wastedMs: expect.any(Number),
+          newCopies: [],
+          why: [{ kind: 'asked', count: 3 }],
+        },
+      ],
+    });
+    agent()?.reset();
+    expect(agent()?.getReport()).toMatchObject({ runs: 0, triggers: [], components: [] });
+    stop();
+    expect(agent()).toBeUndefined();
+    ref.destroy();
+    host.remove();
   });
 });
