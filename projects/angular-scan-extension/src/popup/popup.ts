@@ -1,8 +1,8 @@
 import {
   editorUrl,
   getEditorSettings,
-  isEditorLink,
   isFullPath,
+  needsEditorLink,
   openEditor,
   saveEditorSettings,
   withFolder,
@@ -16,8 +16,11 @@ import type {
   Recording,
   ReportResponse,
 } from '@shared/messages';
-import { isLocalOrigin } from '../../../angular-scan/src/lib/utils/agent-bridge/agent-bridge';
-import { allowMcpSite, getMcpSites, isPort } from '@shared/mcp-sites';
+import {
+  isLocalOrigin,
+  isPort,
+} from '../../../angular-scan/src/lib/utils/agent-bridge/agent-bridge';
+import { allowMcpSite, getMcpSites } from '@shared/mcp-sites';
 import { copyText } from '@shared/clipboard';
 import { DEFAULT_OPTIONS, type ScanOptions } from '@shared/settings';
 import {
@@ -118,7 +121,7 @@ async function followActiveTab(): Promise<void> {
   const settings = await getEditorSettings(host);
   optEditor.value = settings.editor;
   optFolder.value = settings.folder;
-  optEditorUrl.value = settings.customUrl ?? '';
+  optEditorUrl.value = settings.customUrl;
   editorOptions.hidden = settings.editor !== 'custom';
   showFoundFolder(settings.foundFolder);
   renderReport([]);
@@ -355,9 +358,6 @@ function editorSettings() {
   };
 }
 
-const needsEditorLink = (settings: { editor: Editor; customUrl: string }): boolean =>
-  settings.editor === 'custom' && !isEditorLink(settings.customUrl);
-
 function saveEditor(): void {
   const settings = editorSettings();
   if (settings.folder && !isFullPath(settings.folder)) {
@@ -424,20 +424,22 @@ async function isMcpServerUp(): Promise<boolean> {
 /** Says on top why the MCP connection can't work, with the button that fixes it */
 async function renderMcpNotice(mcpOn: boolean): Promise<void> {
   const site = origin;
-  let text = '';
-  let needsOk = false;
-  let serverDown = false;
-  if (mcpOn && site) {
-    needsOk = !isLocalOrigin(site) && !(await getMcpSites()).includes(site);
-    if (needsOk) {
-      text = `${site} is not on this computer, so it can't connect to the MCP server yet. If you allow it, this site can send its scan report to your AI agent.`;
-    } else if (!(await isMcpServerUp())) {
-      serverDown = true;
-      text = `Can’t reach angular-scan-mcp on port ${mcpPort} of this computer. Add it to your AI agent, then start the agent. If it runs already, check that it uses the same port.`;
-    }
-  }
+  const on = mcpOn && site !== '';
+  // A page opened from a file has no site, so the server can never let it in
+  const fromFile = on && !/^https?:/.test(site);
+  const canConnect = on && !fromFile;
+  const needsOk = canConnect && !isLocalOrigin(site) && !(await getMcpSites()).includes(site);
+  const serverDown = canConnect && !needsOk && !(await isMcpServerUp());
   // The user went to another tab while we waited
   if (site !== origin) return;
+  let text = '';
+  if (fromFile) {
+    text = `A page opened from a file can't connect to the MCP server. Open your app from a dev server, for example with ng serve.`;
+  } else if (needsOk) {
+    text = `${site} is not on this computer, so it can't connect to the MCP server yet. If you allow it, this site can send its scan report to your AI agent.`;
+  } else if (serverDown) {
+    text = `Can’t reach angular-scan-mcp on port ${mcpPort} of this computer. Add it to your AI agent, then start the agent. If it runs already, check that it uses the same port.`;
+  }
   setText(mcpNoticeText, text);
   mcpAllow.hidden = !needsOk;
   mcpHelp.hidden = !serverDown;

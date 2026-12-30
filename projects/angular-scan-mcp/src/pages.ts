@@ -1,9 +1,12 @@
 import type { IncomingMessage } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
-import type {
-  BridgeAnswer,
-  BridgeCommand,
-  BridgeRequest,
+import {
+  readJson,
+  type BridgeAnswer,
+  type BridgeCommand,
+  type BridgeRequest,
+  type ExtensionAnswer,
+  type ExtensionRequest,
 } from '../../angular-scan/src/lib/utils/agent-bridge/agent-bridge';
 import type { AsyncAgentApi } from '../../angular-scan/src/lib/utils/agent-tools/agent-tools';
 import { cleanReport } from './clean-report';
@@ -110,28 +113,25 @@ export function listenForPages(
   }
 
   /** The extension has two messages: the user allowed a site, or it needs the folder of a file */
-  async function answerExtension(
-    data: unknown,
-  ): Promise<{ ok: boolean } | { folder: string | null }> {
-    const message = readJson(data);
-    if ('folderOf' in message) {
-      const places = await folders().catch(() => []);
-      return { folder: folderWith(message.folderOf, places) };
+  async function answerExtension(data: unknown): Promise<ExtensionAnswer> {
+    const request = readJson(data) as Partial<ExtensionRequest> | null;
+    switch (request?.cmd) {
+      case 'allow':
+        return { ok: allow(request.origin) };
+      case 'folderOf':
+        return { folder: folderWith(request.file, await folders().catch(() => [])) };
+      default:
+        return { ok: false };
     }
-    return { ok: allow(message.allow) };
   }
 
   /** Returns false if it is not a site */
   function allow(value: unknown): boolean {
-    try {
-      const site = toOrigin(String(value));
-      if (!site || allowedByUser.size >= MAX_ALLOWED_BY_USER) return false;
-      allowedByUser.add(site);
-      refused.delete(site);
-      return true;
-    } catch {
-      return false;
-    }
+    const site = typeof value === 'string' ? toOrigin(value) : null;
+    if (!site || allowedByUser.size >= MAX_ALLOWED_BY_USER) return false;
+    allowedByUser.add(site);
+    refused.delete(site);
+    return true;
   }
 
   return {
@@ -153,12 +153,9 @@ function remoteApi(socket: WebSocket): AsyncAgentApi {
   const waiting = new Map<number, (answer: BridgeAnswer) => void>();
 
   socket.on('message', (data) => {
-    try {
-      const answer = JSON.parse(String(data)) as BridgeAnswer;
-      waiting.get(answer.id)?.(answer);
-    } catch {
-      // Not JSON, so not from angular-scan
-    }
+    // Null when it is not JSON, so not from angular-scan
+    const answer = readJson(data) as BridgeAnswer | null;
+    if (answer) waiting.get(answer.id)?.(answer);
   });
 
   const ask = (cmd: BridgeCommand): Promise<BridgeAnswer> =>
@@ -186,14 +183,4 @@ function remoteApi(socket: WebSocket): AsyncAgentApi {
       await ask('reset');
     },
   };
-}
-
-/** Something that is not a JSON object is read as an empty one, so it gets a "no" */
-function readJson(data: unknown): { allow?: unknown; folderOf?: unknown } {
-  try {
-    const value: unknown = JSON.parse(String(data));
-    return value && typeof value === 'object' ? value : {};
-  } catch {
-    return {};
-  }
 }

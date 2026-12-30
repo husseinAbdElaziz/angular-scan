@@ -1,4 +1,7 @@
-import { DEFAULT_MCP_PORT } from '../../../angular-scan/src/lib/utils/agent-bridge/agent-bridge';
+import {
+  DEFAULT_MCP_PORT,
+  isPort,
+} from '../../../angular-scan/src/lib/utils/agent-bridge/agent-bridge';
 
 // What the extension saves for the MCP server. On this computer only:
 // a yes or a port from one machine should not move to another one
@@ -14,10 +17,6 @@ export async function getMcpSites(): Promise<string[]> {
 export async function allowMcpSite(origin: string): Promise<void> {
   const sites = await getMcpSites();
   if (!sites.includes(origin)) await chrome.storage.local.set({ [SITES_KEY]: [...sites, origin] });
-}
-
-export function isPort(value: unknown): value is number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 65535;
 }
 
 /** One port for all sites, the server runs once on this computer */

@@ -118,13 +118,14 @@ export function createTickProfiler({
             why: why.explain(instance, didWork),
           }),
         );
-        const wasted = updates.filter((update) => update.kind === 'unnecessary');
-        runs?.add({
-          ms,
-          renders: updates.length,
-          wasted: wasted.length,
-          wastedMs: wasted.reduce((sum, update) => sum + update.ms, 0),
-        });
+        let wasted = 0;
+        let wastedMs = 0;
+        for (const update of updates) {
+          if (update.kind !== 'unnecessary') continue;
+          wasted++;
+          wastedMs += update.ms;
+        }
+        runs?.add({ ms, renders: updates.length, wasted, wastedMs });
         onUpdates(updates);
         break;
       }

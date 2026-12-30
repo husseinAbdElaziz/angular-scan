@@ -1,4 +1,4 @@
-import { NS, type PageOutbound } from '@shared/messages';
+import { NS, isPageInbound, type PageOutbound } from '@shared/messages';
 
 /** The extension answers fast, and without an answer the page just tries to connect */
 const ANSWER_TIMEOUT_MS = 1500;
@@ -13,8 +13,8 @@ export function askExtensionToAllow(): Promise<void> {
       resolve();
     };
     const onMessage = (event: MessageEvent): void => {
-      const data = event.data as { ns?: unknown; cmd?: unknown; id?: unknown } | null;
-      if (event.source !== window || data?.ns !== NS) return;
+      const data: unknown = event.data;
+      if (event.source !== window || !isPageInbound(data)) return;
       if (data.cmd === 'mcpAllowed' && data.id === id) done();
     };
     const timer = setTimeout(done, ANSWER_TIMEOUT_MS);

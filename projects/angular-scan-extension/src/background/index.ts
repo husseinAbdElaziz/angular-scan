@@ -53,18 +53,17 @@ chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
 });
 
 chrome.runtime.onMessage.addListener((rawMsg, sender, sendResponse) => {
-  if ((rawMsg as BgInbound | undefined)?.type === 'mcpAllow') {
-    void allowFromPage(sender).then((ok) => sendResponse({ ok }));
-    return true;
-  }
-  if ((rawMsg as BgInbound | undefined)?.type === 'mcpStatus') {
-    void canReachMcpServer().then((ok) => sendResponse({ ok }));
-    return true;
-  }
-  if ((rawMsg as BgInbound | undefined)?.type === 'mcpFolder') {
-    const { host, file } = rawMsg as Extract<BgInbound, { type: 'mcpFolder' }>;
-    void folderFromMcp(host, file).then((folder) => sendResponse({ folder }));
-    return true;
+  const msg = rawMsg as BgInbound | undefined;
+  switch (msg?.type) {
+    case 'mcpAllow':
+      void allowFromPage(sender).then((ok) => sendResponse({ ok }));
+      return true;
+    case 'mcpStatus':
+      void canReachMcpServer().then((ok) => sendResponse({ ok }));
+      return true;
+    case 'mcpFolder':
+      void folderFromMcp(msg.host, msg.file).then((folder) => sendResponse({ folder }));
+      return true;
   }
   const tabId = sender.tab?.id;
   // The report page is ours, but it opens in a tab, so it has a tab id too

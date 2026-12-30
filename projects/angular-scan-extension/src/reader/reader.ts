@@ -1,4 +1,10 @@
-import { editorUrl, getEditorSettings, isEditorLink, openEditor, withFolder } from '@shared/editor';
+import {
+  editorUrl,
+  getEditorSettings,
+  needsEditorLink,
+  openEditor,
+  withFolder,
+} from '@shared/editor';
 import { saveCsv, saveJson } from '@shared/export';
 import type { Fps, ReportResponse, ScanTabInfo, ScanTabsResponse } from '@shared/messages';
 import {
@@ -316,7 +322,7 @@ async function openSource(group: ComponentGroup): Promise<void> {
   const settings = await withFolder(host, await getEditorSettings(host), group.source);
   const url = editorUrl(settings, group.source);
   if (url) openEditor(url);
-  else if (settings.editor === 'custom' && !isEditorLink(settings.customUrl ?? '')) {
+  else if (needsEditorLink(settings)) {
     showToast('Add the link of your editor first: click the Angular Scan icon, then Settings');
   } else showToast('Add your project folder first: click the Angular Scan icon, then Settings');
 }

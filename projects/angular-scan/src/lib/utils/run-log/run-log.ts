@@ -1,18 +1,10 @@
-import type { ScanTrigger } from '../../models/ScanReport';
+import type { ScanReport, ScanTrigger } from '../../models/ScanReport';
 
 /** The runs of change detection since the last reset */
-export interface RunTotals {
-  runs: number;
-  /** Time of all runs together */
-  ms: number;
-  /** All renders of all runs. A component that left the page is still counted here */
-  renders: number;
-  wasted: number;
-  /** Time of all wasted renders together */
-  wastedMs: number;
-  /** What started the runs, most wasted first */
-  triggers: ScanTrigger[];
-}
+export type RunTotals = Pick<
+  ScanReport,
+  'runs' | 'ms' | 'renders' | 'wasted' | 'wastedMs' | 'triggers'
+>;
 
 /** Counts the runs of change detection, and what started them */
 export interface RunLog {

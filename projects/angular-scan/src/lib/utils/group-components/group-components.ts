@@ -37,18 +37,21 @@ export function groupComponents(components: readonly GroupInput[]): ComponentGro
   const groups = new Map<string, ComponentGroup>();
   for (const component of components) {
     const name = displayName(component.componentName);
-    const group = groups.get(name);
-    groups.set(name, {
-      name,
-      copies: (group?.copies ?? 0) + 1,
-      renders: (group?.renders ?? 0) + component.totalRenders,
-      wasted: (group?.wasted ?? 0) + component.unnecessaryRenders,
-      ms: (group?.ms ?? 0) + component.ms,
-      wastedMs: (group?.wastedMs ?? 0) + component.wastedMs,
-      newCopies: [...new Set([...(group?.newCopies ?? []), ...component.newCopies])],
-      why: addReasons(group?.why ?? [], component.why),
-      hosts: [...(group?.hosts ?? []), component.hostElement],
-    });
+    let group = groups.get(name);
+    if (!group) {
+      group = { name, copies: 0, renders: 0, wasted: 0, ms: 0, wastedMs: 0, newCopies: [], why: [], hosts: [] };
+      groups.set(name, group);
+    }
+    group.copies++;
+    group.renders += component.totalRenders;
+    group.wasted += component.unnecessaryRenders;
+    group.ms += component.ms;
+    group.wastedMs += component.wastedMs;
+    group.hosts.push(component.hostElement);
+    if (component.newCopies.length > 0) {
+      group.newCopies = [...new Set([...group.newCopies, ...component.newCopies])];
+    }
+    if (component.why.length > 0) group.why = addReasons(group.why, component.why);
   }
   return [...groups.values()].sort((a, b) => b.wasted - a.wasted || b.renders - a.renders);
 }

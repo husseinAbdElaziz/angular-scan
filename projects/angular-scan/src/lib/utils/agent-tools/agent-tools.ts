@@ -3,6 +3,7 @@ import type { ScanReport, ScanReportComponent } from '../../models/ScanReport';
 import { readComponentFacts } from '../component-facts/component-facts';
 import { groupComponents, type GroupInput } from '../group-components/group-components';
 import type { RunTotals } from '../run-log/run-log';
+import { MAX_REASONS, topReasons } from '../why-tracker/why-tracker';
 
 /** What a scanner gives to AI agents */
 export interface AgentApi {
@@ -22,8 +23,6 @@ const DISCOVERY_EVENT = 'devtoolstooldiscovery';
 const DEFAULT_LIMIT = 20;
 /** The agent gets only the triggers that cost the most */
 const MAX_TRIGGERS = 10;
-/** The extension popup shows the same number of reasons */
-const MAX_REASONS = 5;
 
 const reportDescription = (prefix: string): string => `
 Shows which Angular components rendered, and how many of those renders were wasted.
@@ -102,7 +101,7 @@ export function toScanReport(
       ...component,
       ms: round(component.ms),
       wastedMs: round(component.wastedMs),
-      why: [...component.why].sort((a, b) => b.count - a.count).slice(0, MAX_REASONS),
+      why: topReasons(component.why),
     })),
   };
 }
@@ -125,7 +124,8 @@ export interface AgentTool {
   name: string;
   description: string;
   inputSchema: { type: 'object'; properties: Record<string, object> };
-  execute(args?: { limit?: unknown }): Promise<unknown>;
+  /** The api comes with each call, our MCP server asks a different page each time */
+  execute(api: AsyncAgentApi, args?: { limit?: unknown }): Promise<unknown>;
 }
 
 /** The scanner can be in another process, then its answers come later */
@@ -135,7 +135,7 @@ export interface AsyncAgentApi {
 }
 
 /** The two tools. Chrome DevTools needs the prefix in the names, our MCP server doesn't */
-export function createAgentTools(api: AsyncAgentApi, prefix = 'angular_scan:'): AgentTool[] {
+export function createAgentTools(prefix = 'angular_scan:'): AgentTool[] {
   return [
     {
       name: `${prefix}get_report`,
@@ -149,7 +149,7 @@ export function createAgentTools(api: AsyncAgentApi, prefix = 'angular_scan:'): 
           },
         },
       },
-      execute: async (args = {}) => {
+      execute: async (api, args = {}) => {
         // The agent writes this value, so it can be anything
         const limit =
           typeof args.limit === 'number' && args.limit >= 0 ? args.limit : DEFAULT_LIMIT;
@@ -167,7 +167,7 @@ export function createAgentTools(api: AsyncAgentApi, prefix = 'angular_scan:'): 
       name: `${prefix}reset`,
       description: resetDescription(prefix),
       inputSchema: { type: 'object', properties: {} },
-      execute: async () => {
+      execute: async (api) => {
         await api.reset();
         return { ok: true };
       },
@@ -186,7 +186,11 @@ export function registerAgentTools(win: Window, api: AgentApi): () => void {
   const previous = target.__ANGULAR_SCAN__;
   target.__ANGULAR_SCAN__ = api;
 
-  const tools = createAgentTools(api);
+  // Chrome DevTools calls a tool with the arguments only
+  const tools = createAgentTools().map((tool) => ({
+    ...tool,
+    execute: (args?: { limit?: unknown }) => tool.execute(api, args),
+  }));
 
   const onDiscovery = (event: Event): void => {
     if (target.__ANGULAR_SCAN__ !== api) return;

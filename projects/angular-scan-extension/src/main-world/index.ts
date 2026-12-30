@@ -1,5 +1,5 @@
 import type { PageInbound, PageOutbound } from '@shared/messages';
-import { NS } from '@shared/messages';
+import { NS, isPageInbound } from '@shared/messages';
 import { DEFAULT_OPTIONS } from '@shared/settings';
 import { probeAngular } from '@shared/detection';
 import { Scanner } from './scanner';
@@ -113,15 +113,6 @@ function init(): void {
 
   attachListener();
   settle();
-}
-
-function isPageInbound(value: unknown): value is PageInbound {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    (value as { ns?: unknown; dir?: unknown }).ns === NS &&
-    (value as { dir?: unknown }).dir === 'in'
-  );
 }
 
 function emit(msg: PageOutbound): void {

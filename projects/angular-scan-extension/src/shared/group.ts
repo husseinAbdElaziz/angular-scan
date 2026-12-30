@@ -1,3 +1,4 @@
+import { displayName } from '../../../angular-scan/src/lib/utils/display-name/display-name';
 import { addReasons } from '../../../angular-scan/src/lib/utils/why-tracker/why-tracker';
 import type { ComponentReport, SourceLocation, WhyCount } from './messages';
 
@@ -22,8 +23,7 @@ export function groupComponents(rows: ComponentReport[]): ComponentGroup[] {
     if (!group) {
       group = {
         key,
-        // The dev build renames `App` to `_App`. Show the name people know
-        name: row.name.replace(/^_(?=[A-Z])/, ''),
+        name: displayName(row.name),
         ids: [],
         renders: 0,
         wasted: 0,

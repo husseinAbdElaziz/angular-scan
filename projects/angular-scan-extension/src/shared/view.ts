@@ -1,9 +1,8 @@
 import { copyText } from './clipboard';
 import type { ComponentGroup } from './group';
 import type { Fps, SourceLocation } from './messages';
+import { topReasons } from '../../../angular-scan/src/lib/utils/why-tracker/why-tracker';
 import { whyText } from './why';
-
-const MAX_REASONS = 5;
 
 // The grouping is in its own file, so the page script can use it without this UI code
 export { groupComponents, type ComponentGroup } from './group';
@@ -42,8 +41,7 @@ export function fpsText(fps: Fps | undefined): string {
 
 /** Lists the most common reasons why the component rendered */
 export function drawWhy(list: HTMLElement, { why, renders }: ComponentGroup): void {
-  const top = [...why].sort((a, b) => b.count - a.count).slice(0, MAX_REASONS);
-  const lines = top.map((reason) => `${reason.count}× ${whyText(reason)}`);
+  const lines = topReasons(why).map((reason) => `${reason.count}× ${whyText(reason)}`);
   if (lines.length === 0) lines.push(renders > 0 ? 'This file has no reasons' : 'No renders yet');
   list.replaceChildren(
     ...lines.map((line) => {

@@ -9,6 +9,10 @@
     "test": "ng test",
     "build:lib": "ng build angular-scan",
     "publish:lib": "ng build angular-scan && cd dist/angular-scan && npm publish",
+    "build:mcp": "pnpm --dir projects/angular-scan-mcp run build",
+    "publish:mcp": "pnpm build:mcp && cd projects/angular-scan-mcp && npm publish",
+    "build:extension": "pnpm --dir projects/angular-scan-extension run build",
+    "publish:extension": "pnpm --dir projects/angular-scan-extension run package:chrome",
     "serve:ssr:demo": "node dist/demo/server/server.mjs"
   },
   "private": true,

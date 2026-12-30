@@ -9,7 +9,7 @@ export interface EditorSettings {
   /** The folder we found from the dev server. Used when the user typed none */
   foundFolder?: string;
   /** The link of an editor that is not in our list, like `idea://open?file={path}&line={line}` */
-  customUrl?: string;
+  customUrl: string;
 }
 
 const folderKey = (host: string) => `folder:${host}`;
@@ -37,7 +37,7 @@ export async function saveFoundFolder(host: string, folder: string): Promise<voi
 
 export async function saveEditorSettings(
   host: string,
-  { editor, folder, customUrl = '' }: EditorSettings,
+  { editor, folder, customUrl }: EditorSettings,
 ): Promise<void> {
   await chrome.storage.local.set({ editor, editorUrl: customUrl, [folderKey(host)]: folder });
 }
@@ -63,6 +63,11 @@ const NOT_AN_EDITOR = new Set([
 export function isEditorLink(link: string): boolean {
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(link)?.[1].toLowerCase();
   return !!scheme && !NOT_AN_EDITOR.has(scheme) && link.includes('{path}');
+}
+
+/** A custom editor that has no good link yet can't open a file */
+export function needsEditorLink({ editor, customUrl }: Omit<EditorSettings, 'folder'>): boolean {
+  return editor === 'custom' && !isEditorLink(customUrl);
 }
 
 /**
@@ -93,7 +98,7 @@ export function isFullPath(folder: string): boolean {
 
 /** Null when we can't build a safe path */
 export function editorUrl(
-  { editor, folder: typed, foundFolder = '', customUrl = '' }: EditorSettings,
+  { editor, folder: typed, foundFolder = '', customUrl }: EditorSettings,
   source: SourceLocation | null,
 ): string | null {
   // What the user typed wins

@@ -17,17 +17,38 @@ export interface BridgeAnswer {
   report?: ScanReport;
 }
 
-/** From the extension to the MCP server: the user allowed this site in the extension */
-export interface BridgeAllow {
-  allow: string;
-}
+/** From the extension to the MCP server */
+export type ExtensionRequest =
+  /** The user allowed this site in the extension */
+  | { cmd: 'allow'; origin: string }
+  /** Which folder on this computer has this file? */
+  | { cmd: 'folderOf'; file: string };
 
-/** From the extension to the MCP server: which folder on this computer has this file? */
-export interface BridgeFolderQuestion {
-  folderOf: string;
+/** From the MCP server to the extension. `ok` answers `allow`, `folder` answers `folderOf` */
+export interface ExtensionAnswer {
+  ok?: boolean;
+  folder?: string | null;
 }
 
 export const DEFAULT_MCP_PORT = 9719;
+
+export function isPort(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 65535;
+}
+
+/** The number and not `localhost`, so the report can't go to another computer */
+export function mcpUrl(port: number): string {
+  return `ws://127.0.0.1:${port}`;
+}
+
+/** Reads a message from the socket. Null when it is not JSON */
+export function readJson(data: unknown): unknown {
+  try {
+    return JSON.parse(String(data));
+  } catch {
+    return null;
+  }
+}
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
@@ -66,8 +87,7 @@ export function connectAgentBridge(
   const connect = async (): Promise<void> => {
     if (beforeConnect) await beforeConnect();
     if (stopped) return;
-    // The number and not `localhost`, so the report can't go to another computer
-    const current = new WebSocket(`ws://127.0.0.1:${port}`);
+    const current = new WebSocket(mcpUrl(port));
     socket = current;
     current.onopen = () => (retryIn = FIRST_RETRY_MS);
     current.onmessage = (event) => {
@@ -96,11 +116,7 @@ export function connectAgentBridge(
 
 /** Another program can listen on the port, so trust nothing in the message */
 function readRequest(data: unknown): BridgeRequest | null {
-  try {
-    const { id, cmd } = JSON.parse(String(data)) as Partial<BridgeRequest>;
-    if (typeof id !== 'number') return null;
-    return cmd === 'getReport' || cmd === 'reset' ? { id, cmd } : null;
-  } catch {
-    return null;
-  }
+  const { id, cmd } = (readJson(data) ?? {}) as Partial<BridgeRequest>;
+  if (typeof id !== 'number') return null;
+  return cmd === 'getReport' || cmd === 'reset' ? { id, cmd } : null;
 }

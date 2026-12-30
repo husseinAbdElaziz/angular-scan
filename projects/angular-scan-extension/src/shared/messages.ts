@@ -1,4 +1,4 @@
-import type { WhyKind } from '../../../angular-scan/src/lib/utils/why-tracker/why-tracker';
+import type { WhyCount } from '../../../angular-scan/src/lib/utils/why-tracker/why-tracker';
 import type { DetectionState, ScanOptions, TickSummary } from './settings';
 
 export const NS = 'angular-scan';
@@ -42,13 +42,7 @@ export interface ReportResponse {
   fps?: Fps;
 }
 
-/** How many times a component rendered for the same reason */
-export interface WhyCount {
-  kind: WhyKind;
-  /** The input or field, like `items` or `store.user` */
-  name?: string;
-  count: number;
-}
+export type { WhyCount };
 
 export interface ComponentReport {
   id: string;
@@ -102,6 +96,15 @@ export interface ScanTabInfo {
 export interface ScanTabsResponse {
   ok: boolean;
   tabs: ScanTabInfo[];
+}
+
+export function isPageInbound(value: unknown): value is PageInbound {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    (value as { ns?: unknown }).ns === NS &&
+    (value as { dir?: unknown }).dir === 'in'
+  );
 }
 
 export function isPageOutbound(value: unknown): value is PageOutbound {

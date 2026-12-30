@@ -10,7 +10,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "package:chrome": "STORE=1 pnpm build && cd dist && zip -r ../angular-scan-extension-chrome.zip ."
+    "package:chrome": "STORE=1 pnpm build && rm -f angular-scan-extension-chrome.zip && cd dist && zip -r ../angular-scan-extension-chrome.zip ."
   },
   "devDependencies": {
     "@crxjs/vite-plugin": "^2.0.0",

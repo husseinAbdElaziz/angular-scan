@@ -27,6 +27,14 @@ export interface WhyCount extends Why {
   count: number;
 }
 
+/** The agent report and the extension popup show this many reasons */
+export const MAX_REASONS = 5;
+
+/** The reasons that happened most often, most often first */
+export function topReasons(why: readonly WhyCount[]): WhyCount[] {
+  return [...why].sort((a, b) => b.count - a.count).slice(0, MAX_REASONS);
+}
+
 /** Adds two lists of reasons. The same reason in both is counted together */
 export function addReasons(a: readonly WhyCount[], b: readonly WhyCount[]): WhyCount[] {
   const total = new Map<string, WhyCount>();
@@ -139,13 +147,31 @@ function isService(value: unknown): value is object {
   return Object.keys(value).length <= MAX_SERVICE_FIELDS;
 }
 
-function readDefinition(instance: object): { inputs: Set<string>; onPush: boolean } {
-  const { ɵcmp: def } = instance.constructor as {
-    ɵcmp?: { onPush?: boolean; inputs?: Record<string, unknown> | null };
-  };
-  // Angular saves an input as `alias: [fieldName, ...]`
-  const inputs = Object.values(def?.inputs ?? {}).map((input) =>
-    String(Array.isArray(input) ? input[0] : input),
-  );
-  return { inputs: new Set(inputs), onPush: !!def?.onPush };
+interface Definition {
+  inputs: ReadonlySet<string>;
+  onPush: boolean;
+}
+
+interface AngularDef {
+  onPush?: boolean;
+  inputs?: Record<string, unknown> | null;
+}
+
+const NO_DEFINITION: Definition = { inputs: new Set(), onPush: false };
+// All copies of a component have the same definition, so read it once
+const definitions = new WeakMap<AngularDef, Definition>();
+
+function readDefinition(instance: object): Definition {
+  const { ɵcmp: def } = instance.constructor as { ɵcmp?: AngularDef };
+  if (!def) return NO_DEFINITION;
+  let definition = definitions.get(def);
+  if (!definition) {
+    // Angular saves an input as `alias: [fieldName, ...]`
+    const inputs = Object.values(def.inputs ?? {}).map((input) =>
+      String(Array.isArray(input) ? input[0] : input),
+    );
+    definition = { inputs: new Set(inputs), onPush: !!def.onPush };
+    definitions.set(def, definition);
+  }
+  return definition;
 }

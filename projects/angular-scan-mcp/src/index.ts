@@ -4,7 +4,10 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { DEFAULT_MCP_PORT } from '../../angular-scan/src/lib/utils/agent-bridge/agent-bridge';
+import {
+  DEFAULT_MCP_PORT,
+  isPort,
+} from '../../angular-scan/src/lib/utils/agent-bridge/agent-bridge';
 import { createAgentTools } from '../../angular-scan/src/lib/utils/agent-tools/agent-tools';
 import { version } from '../package.json';
 import { OUR_EXTENSION_IDS, toOrigin } from './origin';
@@ -54,7 +57,7 @@ if (values.help) {
 }
 
 const port = values.port === undefined ? DEFAULT_MCP_PORT : Number(values.port);
-if (!Number.isInteger(port) || port < 1 || port > 65535)
+if (!isPort(port))
   fail(`--port needs a number from 1 to 65535, got "${values.port}"`);
 
 const extraOrigins = (values.origin ?? []).map((value) => {
@@ -74,16 +77,13 @@ const pages = listenForPages(port, {
   folders: projectFolders,
 });
 const server = new Server({ name: 'angular-scan', version }, { capabilities: { tools: {} } });
+const tools = createAgentTools('');
 
 server.setRequestHandler(ListToolsRequestSchema, () => ({
-  // The api is not used to list the tools
-  tools: createAgentTools({ getReport: unused, reset: unused }, '').map((tool) => ({
-    name: tool.name,
-    description: tool.description,
-    inputSchema: {
-      ...tool.inputSchema,
-      properties: { ...tool.inputSchema.properties, page: PAGE_PARAM },
-    },
+  tools: tools.map(({ name, description, inputSchema }) => ({
+    name,
+    description,
+    inputSchema: { ...inputSchema, properties: { ...inputSchema.properties, page: PAGE_PARAM } },
   })),
 }));
 
@@ -91,10 +91,10 @@ server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
   const args = params.arguments ?? {};
   const page = pages.find(typeof args.page === 'string' ? args.page : undefined);
   if (!page) return errorResult(pages.error() ?? notFound(args.page));
-  const tool = createAgentTools(page.api, '').find(({ name }) => name === params.name);
+  const tool = tools.find(({ name }) => name === params.name);
   if (!tool) return errorResult(`There is no tool with the name ${params.name}`);
   try {
-    const result = await tool.execute(args);
+    const result = await tool.execute(page.api, args);
     return textResult({ page: page.origin, ...(result as object) });
   } catch (error) {
     return errorResult(error instanceof Error ? error.message : String(error));
@@ -150,10 +150,6 @@ function textResult(value: unknown) {
 
 function errorResult(message: string) {
   return { content: [{ type: 'text' as const, text: message }], isError: true };
-}
-
-function unused(): never {
-  throw new Error('No page');
 }
 
 // stdout is for the MCP messages, so errors go to stderr

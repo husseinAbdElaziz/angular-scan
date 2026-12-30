@@ -175,7 +175,7 @@ describe('listenForPages', () => {
 
     const extension = await connect(port, `chrome-extension://${OUR_EXTENSION}`);
     sockets.push(extension);
-    expect(await ask(extension, { allow: `${site}/app` })).toEqual({ ok: true });
+    expect(await ask(extension, { cmd: 'allow', origin: `${site}/app` })).toEqual({ ok: true });
 
     sockets.push(await connect(port, site));
     expect(pages.origins()).toEqual([site]);
@@ -189,14 +189,24 @@ describe('listenForPages', () => {
     const extension = await connect(port, `chrome-extension://${OUR_EXTENSION}`);
     sockets.push(extension);
 
-    await ask(extension, { allow: site });
+    await ask(extension, { cmd: 'allow', origin: site });
     sockets.push(await connect(port, site));
     // For example a script of the site, after the user turned MCP off there
     expect(await connect(port, site)).toBeNull();
 
-    await ask(extension, { allow: site });
+    await ask(extension, { cmd: 'allow', origin: site });
     sockets.push(await connect(port, site));
     expect(pages.origins()).toEqual([site, site]);
+  });
+
+  it('says no to a message of the extension that it does not know', async () => {
+    const port = await freePort();
+    pages = listenForPages(port, NO_RULES);
+    const extension = await connect(port, `chrome-extension://${OUR_EXTENSION}`);
+    sockets.push(extension);
+
+    expect(await ask(extension, { allow: 'https://staging.example.com' })).toEqual({ ok: false });
+    expect(await connect(port, 'https://staging.example.com')).toBeNull();
   });
 
   it('tells our extension which folder has a file', async () => {
@@ -209,11 +219,11 @@ describe('listenForPages', () => {
     const extension = await connect(port, `chrome-extension://${OUR_EXTENSION}`);
     sockets.push(extension);
 
-    expect(await ask(extension, { folderOf: 'src/pages.spec.ts' })).toEqual({
+    expect(await ask(extension, { cmd: 'folderOf', file: 'src/pages.spec.ts' })).toEqual({
       folder: process.cwd(),
     });
-    expect(await ask(extension, { folderOf: 'src/missing.ts' })).toEqual({ folder: null });
-    expect(await ask(extension, { folderOf: '../package.json' })).toEqual({ folder: null });
+    expect(await ask(extension, { cmd: 'folderOf', file: 'src/missing.ts' })).toEqual({ folder: null });
+    expect(await ask(extension, { cmd: 'folderOf', file: '../package.json' })).toEqual({ folder: null });
   });
 
   it('does not tell a page where the project is', async () => {
@@ -224,7 +234,7 @@ describe('listenForPages', () => {
     let answers = 0;
     page?.on('message', () => answers++);
 
-    page?.send(JSON.stringify({ folderOf: 'src/pages.spec.ts' }));
+    page?.send(JSON.stringify({ cmd: 'folderOf', file: 'src/pages.spec.ts' }));
     await new Promise((resolve) => setTimeout(resolve, 150));
 
     expect(answers).toBe(0);
@@ -249,7 +259,7 @@ describe('listenForPages', () => {
     pages = listenForPages(port, NO_RULES);
     const page = await connect(port, 'http://localhost:4200');
     sockets.push(page);
-    page?.send(JSON.stringify({ allow: 'https://evil.example' }));
+    page?.send(JSON.stringify({ cmd: 'allow', origin: 'https://evil.example' }));
     await new Promise((resolve) => setTimeout(resolve, 50));
 
     expect(await connect(port, 'https://evil.example')).toBeNull();
@@ -262,7 +272,7 @@ describe('listenForPages', () => {
       pages = listenForPages(port, NO_RULES);
       const extension = await connect(port, `chrome-extension://${OUR_EXTENSION}`);
       sockets.push(extension);
-      expect(await ask(extension, { allow })).toEqual({ ok: false });
+      expect(await ask(extension, { cmd: 'allow', origin: allow })).toEqual({ ok: false });
     },
   );
 
